@@ -410,6 +410,22 @@ class TestInitUndoKeepsFilesItDidNotCreate(unittest.TestCase):
         self.assertEqual(g.read_bytes(), self.empty)
 
 
+class TestInstallHelpNamesEveryAgent(unittest.TestCase):
+    """Backlog 27: install --help / uninstall --help named the config file of 3 agents out of 7."""
+
+    def test_every_agent_file_is_in_the_help(self):
+        for cmd in ("install", "uninstall"):
+            p = subprocess.run([sys.executable, "-m", "rewindagents", cmd, "--help"], capture_output=True,
+                               text=True, env=dict(os.environ, PYTHONPATH=str(SRC), COLUMNS="400"), timeout=60)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            for name, ag in agents.AGENTS.items():
+                with self.subTest(cmd=cmd, agent=name):
+                    self.assertIn(f"{name}: ", p.stdout)
+                    self.assertIn(ag.settings, p.stdout)
+                    if ag.prefer:
+                        self.assertIn(ag.prefer, p.stdout)
+
+
 class TestInitGlobalWithNoHomeDirectory(unittest.TestCase):
     """SW4 regression: --global when Path.home() cannot tell (no HOME/USERPROFILE, seen on windows-latest
     CI) must report a clean skip, not crash. status() already caught the RuntimeError and skipped each

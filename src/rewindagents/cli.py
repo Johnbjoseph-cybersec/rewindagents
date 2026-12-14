@@ -13,6 +13,12 @@ from . import __version__, agents, bundle, export, gc, hook, jsonout, log, proje
 from . import diff as diffs, init as setup, revert as reverts, summary as summaries
 
 
+def _agent_files() -> str:
+    """Each agent's project config file, from agents.AGENTS, so the install/uninstall help names every agent."""
+    return ", ".join(f"{n}: {a.prefer} if it exists, else {a.settings}" if a.prefer else f"{n}: {a.settings}"
+                     for n, a in agents.AGENTS.items())
+
+
 def invocation() -> str:
     """How the user runs us: the console command once installed, the module from a clone."""
     return hook.invocation()
@@ -52,13 +58,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="which agent is calling (default: %(default)s)")
     i = sub.add_parser("install", help="add the hook to an agent's config file")
     i.add_argument("--agent", choices=sorted(agents.AGENTS), default=agents.DEFAULT,
-                   help="claude: .claude/settings.json, codex: .codex/hooks.json, cursor: .cursor/hooks.json "
-                        "(default: %(default)s)")
+                   help=f"{_agent_files()} (default: %(default)s)")
     i.add_argument("--settings", help="config file to write (default: the agent's file in the current project)")
     un = sub.add_parser("uninstall", help="remove the hook `install` wrote; other hooks and the recorded history stay")
     un.add_argument("--agent", choices=sorted(agents.AGENTS), default=agents.DEFAULT,
-                    help="claude: .claude/settings.json, codex: .codex/hooks.json, cursor: .cursor/hooks.json "
-                         "(default: %(default)s)")
+                    help=f"{_agent_files()} (default: %(default)s)")
     un.add_argument("--settings", help="config file to change (default: the agent's file in the current project)")
     sm = sub.add_parser("summary", help="what the agent just did: each file it created, changed or deleted (lines "
                                         "added and removed, which steps), and the commands that take it back")

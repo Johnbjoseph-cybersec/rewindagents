@@ -31,6 +31,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- `install --help` and `uninstall --help` named the config file of Claude Code, Codex and Cursor only, though
+  `--agent` also takes gemini, copilot, droid and qwen. The help is now built from the agent table, so it names
+  every agent's file (Droid: `.factory/hooks.json` if it exists, else `.factory/settings.json`).
+  Tests: `tests/test_usable.py`.
 - `revert` and `rewind` (and `undo`, `redo`, `rewind-to`, `branch`) work out what to write before taking the
   store lock. A file changed in that gap (an agent still running, an editor saving) was overwritten with bytes
   computed from the older version, dropping the newer edit from the tree. The write phase now re-hashes every
