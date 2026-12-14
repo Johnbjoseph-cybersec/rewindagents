@@ -32,7 +32,7 @@ from typing import Any
 from . import log, merge
 from .hook import MAX_CHECKPOINT_BYTES, checkpoint, store_lock
 from .rewind import (RewindError, StepRangeError, _inside, latest_session, project_root, range_message, relative,
-                     steps, timeline, write_all)
+                     recheck, steps, timeline, write_all)
 
 ABSENT = None
 
@@ -146,6 +146,7 @@ def plan(log_path: str | Path, k: int, session: str | None = None) -> dict:
     later = [st for st in timeline(log_path) if st["seq"] > step["seq"]]
     p: dict[str, Any] = {"session": session, "step": k, "steps": len(all_steps), "write": [], "delete": [],
                          "same": [], "conflict": [], "cannot": [], "merged": [], "torn": None if ok else msg,
+                         "seen": {},
                          "uncovered": (step["tool"] == "Bash" or step.get("scanned"))
                          and "changed" not in (step.get("bash_scan") or {})}
     if (step.get("bash_scan") or {}).get("early"):
@@ -165,6 +166,7 @@ def plan(log_path: str | Path, k: int, session: str | None = None) -> dict:
             p["cannot"].append((path_s, "outside the project"))
             continue
         ours, why = _now(path)
+        p["seen"][path_s] = None if ours is ABSENT else hashlib.sha256(ours).hexdigest()
         if why is None:
             theirs, t_mode, why = _before(step, path_s, objects)
         if why is None:
@@ -234,6 +236,7 @@ def revert(log_path: str | Path, k: int, session: str | None = None, dry_run: bo
     objects = root / ".rewindagents" / "objects"
     touched = [q for q, _, _ in p["write"]] + p["delete"]
     with store_lock(root / ".rewindagents"):
+        recheck(root, {q: p["seen"][q] for q in touched}, "revert")
         saved = [checkpoint(Path(q), objects) for q in touched]      # the revert itself can be taken back
         after, writes = [], []
         for q, data, mode in p["write"]:
