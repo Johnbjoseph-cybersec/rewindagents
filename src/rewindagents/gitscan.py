@@ -101,12 +101,13 @@ def plan(root) -> Plan | None:
         return None
     count = int.from_bytes(head[8:12], "big")
     # Up to the old limit the whole-project scan is as fast (about 70 ms at 10,000 files, against a handful of git
-    # processes here) and exact; the git path is for the projects it could not scan at all. REWINDAGENTS_BASH_SCAN=git
-    # takes the git path at any size, with or without line-ending conversion (Windows git sets core.autocrlf).
-    limit = -1 if os.environ.get("REWINDAGENTS_BASH_SCAN") == "git" else MAX_SCAN_FILES
-    if count <= limit:
+    # processes here) and exact; the git path is for the projects it could not scan at all.
+    if count <= (-1 if os.environ.get("REWINDAGENTS_BASH_SCAN") == "git" else MAX_SCAN_FILES):
         return None
-    return Plan(count, _conversion_configured(root))
+    risk = _conversion_configured(root)
+    if risk and count <= MAX_SCAN_FILES:
+        return None                        # small enough for the exact old scan
+    return Plan(count, risk)
 
 
 def _conversion_configured(root) -> bool:
