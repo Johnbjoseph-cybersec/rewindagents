@@ -465,6 +465,8 @@ rewindagents revert 12           # take back step 12 alone, keep every later ste
 rewindagents branch 12 --name try2   # keep the current files, then rewind to step 12
 ```
 
+- `--dry-run` has the short form `-n` in every command that takes it: `rewind`, `revert`, `gc`, `undo`, `redo`
+  and `rewind-to`.
 - `replay --step N --diff` names each file step N changed, created or deleted, then diffs the file right
   before the step against the file right after it (its next checkpoint in the session, else the file now),
   the same before and after the export page shows. `git apply -R` of that diff undoes exactly that step.

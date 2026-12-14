@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     rw = sub.add_parser("rewind", help="put the files back the way they were right after step N")
     rw.add_argument("step", type=int, help="step number from `replay` (0 = before the first step)")
     rw.add_argument("--session", help="default: the session that wrote the last record")
-    rw.add_argument("--dry-run", action="store_true", help="print what would change, change nothing")
+    rw.add_argument("-n", "--dry-run", action="store_true", help="print what would change, change nothing")
     rw.add_argument("--only", action="append", metavar="PATH",
                     help="put back only this file (or the files under this directory); repeat for more")
     rw.add_argument("--force", action="store_true",
@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
                                        "merge per file; on a conflict nothing changes (exit 1)")
     rv.add_argument("step", type=int, help="step number from `replay`")
     rv.add_argument("--session", help="default: the session that wrote the last record")
-    rv.add_argument("--dry-run", action="store_true", help="print what would change, change nothing")
+    rv.add_argument("-n", "--dry-run", action="store_true", help="print what would change, change nothing")
     dfp = sub.add_parser("diff", help="show what `rewind N` would change, as a unified diff (now -> step N)")
     dfp.add_argument("step", type=int, help="step number from `replay` (0 = before the first step)")
     dfp.add_argument("paths", nargs="*", metavar="PATH", help="only these files (or the files under these directories)")
@@ -230,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
                                        "file paths move to this project")
     im.add_argument("file", help="a file written by `bundle`")
     g = sub.add_parser("gc", help="delete stored file copies that no log record and no pending scan names")
-    g.add_argument("--dry-run", action="store_true", help="print what would be deleted, delete nothing")
+    g.add_argument("-n", "--dry-run", action="store_true", help="print what would be deleted, delete nothing")
     g.add_argument("--drop-pending-older-than", type=float, metavar="DAYS",
                    help="first remove pending scans older than DAYS (at least 1): a command whose after-scan "
                         "never ran (agent killed, crash); its step then rewinds as unscanned")
