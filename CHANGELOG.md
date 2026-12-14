@@ -109,6 +109,11 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   `revert` merges: it keeps later edits to other lines and refuses only when a later change touched the same or
   adjacent lines. The paragraph now says so, and that `redo` reverses an `undo` or a `rewind`, not a `revert`; the
   docs page quotes the new sentences. Tests: `tests/test_readme_safety.py`.
+- `history FILE` and `blame FILE` with no matching step now name the session they looked in (each agent chat is
+  its own session), say how many other sessions the log has and give `rewindagents sessions --grep FILE` to find
+  them. `history DIR` / `blame DIR` list the files under the directory that the session changed. `blame` no longer
+  suggests `history FILE`, which had nothing to show either. Tests: `tests/test_history.py`,
+  `tests/test_blame.py`.
 - `rewind-to MARK` rewound only the session the mark was made in. Each new agent chat is a new session, so after
   "mark, then let the agent work" in a new chat it said "nothing to put back -- the files already match" and
   left every change. It now takes back every step recorded after the mark in any session (marks keep the log

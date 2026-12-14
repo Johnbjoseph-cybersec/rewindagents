@@ -23,6 +23,10 @@ class BlameError(rewind.RewindError):
     pass
 
 
+class NoVersions(BlameError):
+    """No step of the session changed the file: the CLI adds where else to look."""
+
+
 def _lines(data: bytes | None) -> list[str] | None:
     """The text's lines (keeping their endings), [] for an absent file, None for binary content."""
     if data is None:
@@ -91,7 +95,7 @@ def blame(log_path, path, session: str | None = None) -> dict:
     p = Path(target)
     now = p.read_bytes() if p.is_file() else None
     if not vers:
-        raise BlameError(f"no recorded step changed {path}; `history {path}` lists the steps that did")
+        raise NoVersions(f"no recorded step in session {session or rewind.latest_session(log_path)} changed {path}")
     lines = None
     attr: list[int] = []
     steps: dict[int, dict] = {}

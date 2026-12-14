@@ -39,3 +39,16 @@ def file_history(log_path, path, session: str | None = None) -> tuple[list[dict]
             change = "modified"
         rows.append({"step": s["step"], "tool": s["tool"], "change": change, "summary": rewind.summary(s, root=root)})
     return rows, target
+
+
+def paths_under(log_path, directory, session: str | None = None) -> list[str]:
+    """Absolute paths of the files under `directory` that some step of the session created, changed or deleted,
+    sorted. `history DIR` has no timeline of its own, so it names these instead."""
+    top = Path(directory).resolve()
+    found: set[str] = set()
+    for s in rewind.steps(log_path, session):
+        for e in (s.get("checkpoints") or []) + (s.get("after") or []):
+            p = e.get("path")
+            if p and Path(p).resolve() != top and Path(p).resolve().is_relative_to(top):
+                found.add(str(Path(p).resolve()))
+    return sorted(found)
