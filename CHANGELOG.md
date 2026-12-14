@@ -31,6 +31,9 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- `mark NAME` with a name that was already a mark moved it with no word, so the first point was lost. It now
+  refuses (exit 1) and names the step the mark holds; `mark --force NAME` moves it and says from where.
+  `unmark` of an unknown name lists the marks, as `rewind-to` does. Tests: `tests/test_marks.py`.
 - A damaged `.rewindagents/marks.json` or `guard.json` (bad JSON, wrong shape) read as empty, so the next `mark`
   or `guard` wrote a fresh file over the marks or patterns still in it, and `guard` said "nothing guarded yet"
   while the hook had stopped guarding. Every `mark`/`marks`/`unmark`/`rewind-to` and `guard`/`unguard`/`guard

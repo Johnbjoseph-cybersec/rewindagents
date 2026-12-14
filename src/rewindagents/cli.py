@@ -122,6 +122,9 @@ def main(argv: list[str] | None = None) -> int:
                                      "later (`rewind-to NAME`) -- drop one before you let an agent do something risky")
     mk.add_argument("name", help="a label: letters, digits, '.', '_' or '-' (not a bare number)")
     mk.add_argument("--session", help="default: the session that wrote the last record")
+    mk.add_argument("--force", action="store_true",
+                    help="move an existing mark of that name to this point (without it, an existing name is "
+                         "refused)")
     sub.add_parser("marks", help="list your bookmarks: name, when made, and the step and session each points at")
     um = sub.add_parser("unmark", help="delete a bookmark (the recorded history is untouched)")
     um.add_argument("name", help="a mark name from `marks`")
@@ -702,12 +705,21 @@ def _marks(a: argparse.Namespace) -> int:
         return 1
     if a.cmd == "mark":
         try:
-            m = marks.set_mark(a.log, a.name, getattr(a, "session", None))
+            m = marks.set_mark(a.log, a.name, getattr(a, "session", None), force=a.force)
+        except marks.ExistsError as e:
+            print(f"rewindagents: {e}", file=sys.stderr)
+            return 1
         except marks.MarkError as e:
             print(f"rewindagents: {e}", file=sys.stderr)
             return 2
-        print(f"marked '{a.name}' at step {m['step']} of session {m['session']} -- "
-              f"come back here any time with: {invocation()} rewind-to {a.name}")
+        old = m.get("moved_from")
+        if old:
+            print(f"moved mark '{a.name}' from step {old['step']} of session {old['session']} to step "
+                  f"{m['step']} of session {m['session']} -- "
+                  f"come back here any time with: {invocation()} rewind-to {a.name}")
+        else:
+            print(f"marked '{a.name}' at step {m['step']} of session {m['session']} -- "
+                  f"come back here any time with: {invocation()} rewind-to {a.name}")
         return 0
     if a.cmd == "unmark":
         try:
