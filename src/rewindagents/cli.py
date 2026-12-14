@@ -606,7 +606,7 @@ def _undo_redo(a: argparse.Namespace) -> int:
     hits = rewind._matcher(only) if only else None
 
     def live_of(st: list[dict]) -> list[dict]:
-        live = rewind.live_changes(st)
+        live = rewind.live_changes(st, reverts=True)
         if hits:
             # `undo --only FILE` means the agent's last change TO that file, not its last change overall
             live = [s for s in live if any(hits(c.get("path") or "") for c in s.get("checkpoints") or [])]
@@ -657,8 +657,15 @@ def _undo_redo(a: argparse.Namespace) -> int:
             print(f"note: the agent made {len(live)} change{'s' if len(live) != 1 else ''} in all; "
                   f"undoing every one", file=sys.stderr)
         target = 0 if n >= len(live) else live[-n]["step"] - 1     # same rule as rewind.undo_target
-        human = ("undo the agent's last change" if n == 1
-                 else f"undo the agent's last {n} changes")
+        undone = [s["reverted"] for s in live[-n:] if s.get("reverted") is not None]
+        if n == 1 and undone:
+            human = f"undo the revert of step {undone[0]}"
+        elif undone:
+            human = (f"undo the last {n} changes (including the revert of "
+                     f"{', '.join(f'step {k}' for k in undone)})")
+        else:
+            human = ("undo the agent's last change" if n == 1
+                     else f"undo the agent's last {n} changes")
         if getattr(a, "only", None):
             human += f" to {', '.join(a.only)}"
     try:

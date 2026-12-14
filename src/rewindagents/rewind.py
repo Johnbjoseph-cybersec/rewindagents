@@ -198,18 +198,22 @@ def effective_cursor(all_steps: list[dict]) -> int:
     return len(all_steps)
 
 
-def live_changes(all_steps: list[dict]) -> list[dict]:
+def live_changes(all_steps: list[dict], reverts: bool = False) -> list[dict]:
     """The agent's own file-changing steps the tree still reflects, oldest first: not rewindagents'
-    records, and not steps that checkpointed no file (a Read, a Grep). Counting back over this list is
-    what `undo N` means."""
+    records, and not steps that checkpointed no file (a Read, a Grep).
+
+    reverts=True also counts each `revert K` still in place as a change: that is the list `undo N` counts
+    back over, because undo undoes the last action, and a revert is one. Without it, `undo` right after
+    `revert K` aimed at the agent's step before the revert, and rewinding there quietly put step K's
+    change back as well."""
     return [s for s in all_steps[:effective_cursor(all_steps)]
-            if not _is_control(s) and s.get("checkpoints")]
+            if (not _is_control(s) or (reverts and s.get("reverted") is not None)) and s.get("checkpoints")]
 
 
 def undo_target(all_steps: list[dict], count: int) -> int:
     """The step to rewind to so the agent's last `count` change-steps are taken back (0 = pristine, when
     count covers them all). Pairs with live_changes(); the caller clamps count to at least 1."""
-    live = live_changes(all_steps)
+    live = live_changes(all_steps, reverts=True)
     if count >= len(live):
         return 0
     return live[-count]["step"] - 1

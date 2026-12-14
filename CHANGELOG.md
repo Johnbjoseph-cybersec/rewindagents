@@ -44,6 +44,11 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   required-check names) are unchanged. Tests: `tests/test_ci.py`.
 
 ### Fixed
+- `undo` right after `revert K` silently put step K's change back. It counted only the agent's own steps, so
+  it aimed at the step before the agent's last change, which lies before the revert, and rewinding there undid
+  the revert too (steps 1 `f.txt a->A`, 2 `g.txt`, 3 `f.txt h->H`, `revert 1`, `undo` left `A ... h`). Undo
+  undoes the last action, and a revert is one: `undo` now reverses the revert itself (`undo the revert of step
+  1`), `redo` re-applies it, and the next `undo` takes back the agent's step 3. Tests: `tests/test_undo.py`.
 - `install` (unlike `init`) left the config file it created visible to git (`?? .claude/`), so the hook, which
   names this machine's Python, was easy to commit. Like `init`, it now lists a file it creates in this clone's
   `.git/info/exclude` and says so, and records it so `init --undo` may delete it later. A file git tracks is left
