@@ -129,6 +129,26 @@ class TestBlame(unittest.TestCase):
         self.assertIn("not text", err)
 
 
+    def test_lines_from_two_sessions_are_credited_to_each(self):
+        # each agent chat is a new session; blame used to read only the newest, so after a chat that changed
+        # nothing it said no recorded step changed the file
+        Agent(self.d, "sess-aaa").write("app.py", "a\nb\n")          # sess-aaa step 1
+        Agent(self.d, "sess-bbb").write("app.py", "a\nB\n")          # sess-bbb step 1
+        Agent(self.d, "sess-ccc").bash("echo hi", lambda d: None)     # newest: changes nothing
+        b = blame.blame(self.a.log, self.f())
+        got = [(b["steps"][n]["session"], b["steps"][n]["step"], t.rstrip("\r\n")) for n, t in b["lines"]]
+        self.assertEqual(got, [("sess-aaa", 1, "a"), ("sess-bbb", 1, "B")])
+        code, out, _ = cli("--log", str(self.a.log), "blame", self.f() + ":1")
+        self.assertEqual(code, 0)
+        self.assertIn("written by sess-aaa step 1", out)
+        self.assertIn("revert 1 --session sess-aaa", out)            # revert defaults to the newest session
+        self.assertIn("replay --step 1 --diff --session sess-aaa", out)
+        code, out, _ = cli("--log", str(self.a.log), "blame", self.f(), "--session", "sess-bbb")
+        self.assertEqual(code, 0)
+        self.assertIn("step 1", out)
+        self.assertNotIn("sess-aaa", out)
+
+
 class TestNoMatchSaysWhereToLook(unittest.TestCase):
     """`blame nope.py` said "`history nope.py` lists the steps that did" (there are none; and the hint had no
     command prefix) and named no session."""
@@ -139,12 +159,24 @@ class TestNoMatchSaysWhereToLook(unittest.TestCase):
             a = Agent(d, "sess-aaa")
             a.write("app.py", "a\n")
             Agent(d, "sess-bbb").bash("echo hi", lambda d: None)
-            code, _, err = cli("--log", str(a.log), "blame", str(d / "app.py"))
+            # blame reads every session by default, so the no-match path is the one asked for with --session
+            code, _, err = cli("--log", str(a.log), "blame", str(d / "app.py"), "--session", "sess-bbb")
             self.assertEqual(code, 1)
             self.assertIn("no recorded step in session sess-bbb changed app.py", err)
             self.assertNotIn("lists the steps that did", err)
             self.assertIn("the log has 1 other session", err)
             self.assertIn("sessions --grep app.py", err)
+
+    def test_no_session_searched_every_session(self):
+        with TemporaryDirectory() as t:
+            d = Path(t).resolve()
+            a = Agent(d, "sess-aaa")
+            a.write("app.py", "a\n")
+            Agent(d, "sess-bbb").bash("echo hi", lambda d: None)
+            code, _, err = cli("--log", str(a.log), "blame", str(d / "nope.py"))
+            self.assertEqual(code, 1)
+            self.assertIn("no recorded step in any recorded session changed nope.py", err)
+            self.assertNotIn("other session", err)                    # every session was searched already
 
 
 if __name__ == "__main__":

@@ -282,6 +282,15 @@ def _matcher(only: list[str | Path], cwd: Path | None = None):
     return hits
 
 
+def file_steps(log_path: str | Path, session: str | None = None) -> list[dict]:
+    """The steps a per-file view (`history`, `blame`) walks, oldest first, each with its "session": one
+    session's when given, else every session's in log order. A file's story spans many agent chats, and each
+    chat is a new session, so the newest session alone usually shows only a sliver of it."""
+    if session:
+        return [dict(st, session=session) for st in steps(log_path, session)]
+    return timeline(log_path)
+
+
 def timeline(log_path: str | Path) -> list[dict]:
     """Every session's steps in one list, in log order, each with its "session"."""
     by: dict[str, list[dict]] = {}

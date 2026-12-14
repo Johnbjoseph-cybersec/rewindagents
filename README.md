@@ -111,9 +111,11 @@ the other agents get the warning on stderr, because their hook reply is fixed by
 `.rewindagents/guard.json`, relative to the project root: an absolute path, or one with `..`, is stored in that
 form, and one outside the project is refused.
 
-`blame FILE` rebuilds every version of the file the session stored and credits each line to the step that
+`blame FILE` rebuilds every version of the file the log stored and credits each line to the step that
 first held it: `before` for lines already there before the agent changed the file, `by hand` for lines that
 differ from the last recorded version. A file an `undo` or `rewind` put back keeps its original authors.
+`history` and `blame` read every session, oldest first, because each agent chat is a new session; a step from
+another session is shown with its session id, and `--session ID` narrows them to one.
 
 ## What it cannot put back
 

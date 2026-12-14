@@ -44,6 +44,13 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   required-check names) are unchanged. Tests: `tests/test_ci.py`.
 
 ### Fixed
+- `history FILE` and `blame FILE` read only the newest session. Each agent chat is a new session, so after a
+  chat that only ran a command `history app.py` said the agent never touched a file it had changed twice, and
+  `blame app.py:1` said no recorded step changed it. Without `--session` they now walk every session in log
+  order; when the file's steps span more than one session each step is shown as `<session> step N`, and the
+  `replay`/`revert`/`rewind` hints add `--session` when the step is not in the newest session. A file no session
+  touched is reported `in any recorded session`; the pointer to the log's other sessions now appears only
+  with `--session`. Tests: `tests/test_history.py`, `tests/test_blame.py`.
 - `uninstall` said "not installed in .claude/settings.json; left unchanged", exit 0, when the file held a
   rewindagents hook from another Python (a deleted venv, a clone), which `status` reports as another rewindagents
   hook. It now names that hook, exits 1, and gives the command that removes any rewindagents hook from the file
