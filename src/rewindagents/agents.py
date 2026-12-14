@@ -332,7 +332,7 @@ def install(agent: Agent, settings_path: str | Path, command: str) -> bool:
     if changed:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + ".rewindagents.tmp")
-        tmp.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+        tmp.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         os.replace(tmp, p)
     return changed
 
@@ -386,7 +386,7 @@ def uninstall(agent: Agent, settings_path: str | Path, command: str) -> bool:
     if not hooks and hooks is not settings:
         del settings["hooks"]
     tmp = p.with_name(p.name + ".rewindagents.tmp")
-    tmp.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, p)
     return True
 
