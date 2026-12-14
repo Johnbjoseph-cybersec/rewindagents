@@ -150,7 +150,8 @@ def main(argv: list[str] | None = None) -> int:
                                       "the hook warns you, and tells the agent, the moment one changes. No "
                                       "pattern: list them")
     gd.add_argument("patterns", nargs="*", metavar="PATTERN",
-                    help="a path relative to the project root; end with / for a directory; * ? [ for a glob")
+                    help="a path relative to the project root (an absolute path, or one with '..', is taken "
+                         "from the current directory); end with / for a directory; * ? [ for a glob")
     gd.add_argument("--check", action="store_true",
                     help="list every guarded file the session's steps changed and that is still changed "
                          "(exit 1 if any)")
@@ -692,15 +693,20 @@ def _guard(a: argparse.Namespace) -> int:
         print(f"rewindagents: {why}; nothing was changed, and until it is fixed the hook guards nothing. Fix "
               f"the file, or move it aside and run `{invocation()} guard PATTERN...` again", file=sys.stderr)
         return 1
-    if a.cmd == "unguard":
-        if not guard.remove(root, a.pattern):
-            have = ", ".join(guard.load(root)) or "none"
-            print(f"rewindagents: '{a.pattern}' is not guarded (guarded: {have})", file=sys.stderr)
-            return 1
-        print(f"no longer guarding {guard.normalize(a.pattern)}")
-        return 0
+    try:
+        if a.cmd == "unguard":
+            gone = guard.remove(root, a.pattern)
+            if gone is None:
+                have = ", ".join(guard.load(root)) or "none"
+                print(f"rewindagents: '{a.pattern}' is not guarded (guarded: {have})", file=sys.stderr)
+                return 1
+            print(f"no longer guarding {gone}")
+            return 0
+        have = guard.add(root, a.patterns) if a.patterns else None
+    except guard.PatternError as e:
+        print(f"rewindagents: {e}; nothing changed", file=sys.stderr)
+        return 2
     if a.patterns:
-        have = guard.add(root, a.patterns)
         print(f"guarding {len(have)} pattern{'s' if len(have) != 1 else ''}: {', '.join(have)}")
         print("  the hook now warns you (and tells the agent) the moment a call changes one; "
               f"`{invocation()} guard --check` lists any already changed")
