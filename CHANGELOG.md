@@ -31,6 +31,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- `undo -n`, `redo -n` and `rewind-to NAME -n` exited 1 with no reason when a file had changed since (a hand
+  edit); the real command then refused over it. The preview now prints the same WARNING block as
+  `rewind --dry-run`: each such file, who changed it, and that a real run refuses unless you add `--force`.
+  Tests: `tests/test_undo.py`, `tests/test_marks.py`.
 - `mark NAME` with a name that was already a mark moved it with no word, so the first point was lost. It now
   refuses (exit 1) and names the step the mark holds; `mark --force NAME` moves it and says from where.
   `unmark` of an unknown name lists the marks, as `rewind-to` does. Tests: `tests/test_marks.py`.

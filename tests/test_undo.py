@@ -201,6 +201,28 @@ class TestUndo(unittest.TestCase):
         self.assertIn("--session", again)
         self.assertEqual(cli(*again, "-n")[1], preview)
 
+    def test_preview_says_why_a_real_undo_would_refuse(self):
+        # `undo -n` used to exit 1 listing only "put back app.py"; the real undo then refused over the hand edit
+        (self.d / "app.py").write_text("mine")
+        code, out, _ = self.undo("-n")
+        self.assertEqual(code, 1)
+        self.assertIn("WARNING", out)
+        self.assertIn("app.py: changed outside any recorded step", out)
+        self.assertIn("a real undo refuses this unless you add --force", out)
+        self.assertEqual((self.d / "app.py").read_text(), "mine")
+        code, out, _ = self.undo("-n", "--force")
+        self.assertEqual(code, 0)
+        self.assertIn("app.py: changed outside any recorded step", out)   # still shown: it will be overwritten
+        self.assertNotIn("refuses", out)
+
+    def test_redo_preview_says_why_a_real_redo_would_refuse(self):
+        self.undo()
+        (self.d / "app.py").write_text("mine")
+        code, out, _ = self.redo("-n")
+        self.assertEqual(code, 1)
+        self.assertIn("app.py: changed outside any recorded step", out)
+        self.assertIn("a real redo refuses this", out)
+
     def test_nothing_recorded_yet_exits_one(self):
         with TemporaryDirectory() as d:
             log = Path(d) / ".rewindagents" / "log.jsonl"

@@ -139,6 +139,15 @@ class TestMarks(unittest.TestCase):
         self.assertEqual((self.d / "app.py").read_text(), "safe")
         self.assertTrue((self.d / "other.py").exists())               # --only kept
 
+    def test_rewind_to_preview_says_why_a_real_jump_would_refuse(self):
+        cli(*self.L(), "mark", "pin")
+        self.a.write("app.py", "agent-change")
+        (self.d / "app.py").write_text("my own edit")
+        code, out, _ = cli(*self.L(), "rewind-to", "pin", "-n")
+        self.assertEqual(code, 1)
+        self.assertIn("app.py: changed outside any recorded step", out)
+        self.assertIn("a real rewind-to refuses this unless you add --force", out)
+
     def test_mark_with_nothing_recorded_exits_two(self):
         with TemporaryDirectory() as d:
             log = Path(d) / ".rewindagents" / "log.jsonl"
