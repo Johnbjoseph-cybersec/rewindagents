@@ -527,7 +527,8 @@ def _undo_redo(a: argparse.Namespace) -> int:
     except rewind.RewindError as e:
         print(f"rewindagents: {e}", file=sys.stderr)
         return 1
-    _undo_report(p, a.cmd, human, dry_run=a.dry_run, root=root, again=_again(a))
+    _undo_report(p, a.cmd, human, dry_run=a.dry_run, root=root, again=_again(a),
+                 force=a.force)
     if p.get("drift") and a.dry_run and not a.force:
         return 1
     return 1 if p["cannot"] or p["bash_uncovered"] or p["scan_early"] or p.get("torn") else 0
@@ -557,7 +558,7 @@ def _again(a: argparse.Namespace) -> str:
     return " ".join([invocation()] + [shlex.quote(w) for w in words])
 
 
-def _undo_report(p: dict, cmd: str, human: str, dry_run: bool, root, again: str) -> None:
+def _undo_report(p: dict, cmd: str, human: str, dry_run: bool, root, again: str, force: bool) -> None:
     n = len(p["restore"]) + len(p["delete"])
     verb = "would put back" if dry_run else "put back"
     if n == 0 and not p["cannot"]:
@@ -574,6 +575,17 @@ def _undo_report(p: dict, cmd: str, human: str, dry_run: bool, root, again: str)
         print(f"  CANNOT    {rewind.relative(path, root)}: {why}")
     for q in p.get("unmatched") or []:
         print(f"  skip      {q}: the agent did not change it")
+    if p.get("drift") and dry_run:
+        # the same warning `rewind --dry-run` gives: without it the preview exits 1 with no reason, and the
+        # real command then refuses
+        d = len(p["drift"])
+        print(f"  WARNING   {d} file{'s' if d != 1 else ''} changed after the steps this takes back; doing it "
+              f"would overwrite {'those changes' if d != 1 else 'that change'}:")
+        for line in drift_lines(p, root, "    "):
+            print(line)
+        if not force:
+            print(f"  a real {cmd} refuses this unless you add --force (your current bytes are then kept as a "
+                  f"step, so `{invocation()} redo` gets them back)")
     if dry_run:
         print(f"  this is a preview; run `{again}` without --dry-run (or -n) to do it")
     elif p.get("record") and cmd != "redo":
@@ -785,7 +797,8 @@ def _marks(a: argparse.Namespace) -> int:
     except rewind.RewindError as e:
         print(f"rewindagents: {e}", file=sys.stderr)
         return 1
-    _undo_report(p, "rewind-to", f"rewind to mark '{a.name}'", dry_run=a.dry_run, root=root, again=_again(a))
+    _undo_report(p, "rewind-to", f"rewind to mark '{a.name}'", dry_run=a.dry_run, root=root, again=_again(a),
+                 force=a.force)
     if p.get("drift") and a.dry_run and not a.force:
         return 1
     return 1 if p["cannot"] or p["bash_uncovered"] or p["scan_early"] or p.get("torn") else 0
