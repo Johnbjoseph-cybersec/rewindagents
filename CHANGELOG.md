@@ -31,6 +31,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- `init --undo` deleted any agent config left holding only `{}` after the hook came out, including one you had
+  before `init` and one git tracks (`git status` then showed it deleted). `init` now records the config files it
+  creates (`.rewindagents/init.json`, kept out of git), and `init --undo` deletes only those; a file that was
+  there before, or that git tracks, is kept as it was. Tests: `tests/test_usable.py`.
 - `guard` / `unguard` run in a subdirectory before anything was recorded wrote `sub/.rewindagents/guard.json`.
   The hook's walk up then stopped at `sub/`, so an agent working there recorded into a second log, and the
   hook at the project root never read that guard. With no log yet they now use the directory the hook will

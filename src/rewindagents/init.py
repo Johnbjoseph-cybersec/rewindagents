@@ -126,6 +126,86 @@ def set_excluded(root: Path, add: list[Path] = (), remove: list[Path] = ()) -> l
     return inside
 
 
+RECORD = "init.json"   # in the .rewindagents/ of the project (of the home directory for --global)
+
+
+def _record(base: Path) -> Path:
+    return base / ".rewindagents" / RECORD
+
+
+def _key(base: Path, f: Path) -> str | None:
+    try:
+        return Path(f).resolve().relative_to(Path(base).resolve()).as_posix()
+    except ValueError:
+        return None
+
+
+def created_files(base: Path) -> set[str]:
+    """The config files (relative to base) that init created and has not removed since: only those may be
+    deleted by `init --undo`. A file the user had before init, even one holding just {}, is theirs."""
+    try:
+        data = json.loads(_record(base).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    got = data.get("created") if isinstance(data, dict) else None
+    return {c for c in got if isinstance(c, str)} if isinstance(got, list) else set()
+
+
+def _write_record(base: Path, keep: set[str]) -> None:
+    rec = _record(base)
+    store = rec.parent
+    if keep:
+        store.mkdir(parents=True, exist_ok=True)
+        ignore = store / ".gitignore"
+        if not ignore.exists():  # the same "keep it out of the user's commits" file the hook writes
+            ignore.write_text("*\n", encoding="utf-8")
+        tmp = rec.with_name(RECORD + ".tmp")
+        tmp.write_text(json.dumps({"created": sorted(keep)}, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, rec)
+        return
+    if rec.exists():
+        rec.unlink()
+    try:  # a store that held nothing but this record (and its .gitignore) goes with it
+        if store.is_dir() and {p.name for p in store.iterdir()} <= {".gitignore"}:
+            for p in store.iterdir():
+                p.unlink()
+            store.rmdir()
+    except OSError:
+        pass
+
+
+def remember_created(base: Path, files: list[Path]) -> None:
+    keys = {k for k in (_key(base, f) for f in files) if k}
+    if keys:
+        try:
+            _write_record(base, created_files(base) | keys)
+        except OSError:
+            pass   # without the record, undo keeps the file (as {}) instead of deleting it: the safe side
+
+
+def forget_created(base: Path, files: list[Path]) -> None:
+    have = created_files(base)
+    keys = {k for k in (_key(base, f) for f in files) if k}
+    if have & keys or (not have and _record(base).exists()):
+        try:
+            _write_record(base, have - keys)
+        except OSError:
+            pass
+
+
+def _in_exclude_block(root: Path, f: Path) -> bool:
+    """init before the record above listed the files it created only in its .git/info/exclude block."""
+    found = _exclude_file(root)
+    if not found:
+        return False
+    top, ex = found
+    try:
+        inside = _block(ex.read_text(encoding="utf-8"))[1] if ex.is_file() else []
+        return "/" + Path(f).resolve().relative_to(top).as_posix() in inside
+    except (OSError, UnicodeDecodeError, ValueError):
+        return False
+
+
 def _tracked(path: Path) -> bool:
     return _git(path.parent, "ls-files", "--error-unmatch", path.name) is not None
 
@@ -515,6 +595,8 @@ def main(yes: bool = False, global_: bool = False, root: Path | None = None, hom
             errors += 1
             say(name, "error", where, f"not written: {e}")
             continue
+        if changed and not existed:
+            remember_created(home if global_ else root, [t])
         if changed and not global_:
             if not existed:
                 created.append(t)
@@ -554,9 +636,10 @@ def _empty_config(settings) -> bool:
 def undo(global_: bool = False, root: Path | None = None, home: Path | None = None, out=None,
          only: list[str] | None = None) -> int:
     """`rewindagents init --undo`: remove every rewindagents hook (any interpreter, stale or not) from each
-    agent's config file that init writes, leaving every other hook and key. A file left holding nothing but
-    empty hook containers is deleted, with the agent directory when that is then empty, and its line in
-    .git/info/exclude goes too. The recorded history (.rewindagents/) is never touched."""
+    agent's config file that init writes, leaving every other hook and key. A file init created that is left
+    holding nothing but empty hook containers is deleted, with the agent directory when that is then empty, and
+    its line in .git/info/exclude goes too. A file that was there before init (or that git tracks) is kept, as
+    it was. The recorded history (.rewindagents/) is never touched."""
     root = Path(root or Path.cwd()).resolve()
     if home is None:
         try:
@@ -595,8 +678,15 @@ def undo(global_: bool = False, root: Path | None = None, home: Path | None = No
             empty = _empty_config(json.loads(t.read_text(encoding="utf-8") or "{}"))
         except (ValueError, OSError):
             empty = False
-        if empty:
+        base = home if global_ else root
+        ours = _key(base, t) in created_files(base) or (not global_ and _in_exclude_block(root, t))
+        if empty and (not ours or _tracked(t)):
+            forget_created(base, [t])
+            print(f"  {name:<8} {'removed':<14} {where}  (file kept: init did not create it, or git tracks it)",
+                  file=out)
+        elif empty:
             t.unlink()
+            forget_created(base, [t])
             deleted.append(t)
             d = t.parent
             stop = home if global_ else root
@@ -610,7 +700,8 @@ def undo(global_: bool = False, root: Path | None = None, home: Path | None = No
         set_excluded(root, remove=deleted)
     if not removed and not errors:
         print("No rewindagents hook found; nothing changed.", file=out)
-    if not global_ and (root / ".rewindagents").is_dir():
+    store = root / ".rewindagents"
+    if not global_ and store.is_dir() and any(p.name not in (".gitignore", RECORD) for p in store.iterdir()):
         # the project's recorded history is per-project either way (a global hook still records into the
         # project the agent runs in): there is no "home" half of this to guard against home being None.
         print("Your recorded history in .rewindagents/ is kept: replay and rewind still work. "
