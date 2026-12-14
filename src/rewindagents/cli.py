@@ -802,7 +802,8 @@ def _marks(a: argparse.Namespace) -> int:
         return 2
     root = rewind.project_root(a.log)
     try:
-        p = rewind.rewind(a.log, m["step"], m["session"], dry_run=a.dry_run, only=a.only, force=a.force)
+        p = rewind.rewind_since(a.log, marks.seq_of(a.log, m), m["session"], m["step"], dry_run=a.dry_run,
+                                only=a.only, force=a.force)
     except rewind.DriftError as e:
         _refused(e.plan, a)
         return 1
@@ -814,6 +815,10 @@ def _marks(a: argparse.Namespace) -> int:
         return 1
     _undo_report(p, "rewind-to", f"rewind to mark '{a.name}'", dry_run=a.dry_run, root=root, again=_again(a),
                  force=a.force)
+    others = [s for s in p["sessions"] if s != m["session"]]
+    if others and (p["restore"] or p["delete"]):
+        print(f"  covers every step recorded after the mark, including session{'s' if len(others) != 1 else ''} "
+              f"{', '.join(others)}")
     if p.get("drift") and a.dry_run and not a.force:
         return 1
     return 1 if p["cannot"] or p["bash_uncovered"] or p["scan_early"] or p.get("torn") else 0

@@ -89,7 +89,9 @@ def set_mark(log_path: str | Path, name: str, session: str | None = None, force:
                           f"{old['session']}); nothing changed. Pick another name, or move it here with "
                           f"`mark --force {name}`")
     step = len(rewind.steps(log_path, session))
-    data[name] = {"session": session, "step": step, "head": log.head(log_path), "created": time.time()}
+    recs = log.read(log_path)
+    data[name] = {"session": session, "step": step, "head": log.head(log_path),
+                  "seq": recs[-1]["seq"] if recs else 0, "created": time.time()}
     _save(log_path, data)
     return {**data[name], "moved_from": old} if old is not None else data[name]
 
@@ -100,6 +102,21 @@ def get(log_path: str | Path, name: str) -> dict:
         have = ", ".join(sorted(data)) or "none yet"
         raise MarkError(f"no mark named '{name}' (marks: {have})")
     return data[name]
+
+
+def seq_of(log_path: str | Path, m: dict) -> int:
+    """The log record a mark was made after: everything recorded later, in any session, is what `rewind-to`
+    takes back. Marks made before this was stored carry only the log head then; find that record."""
+    if isinstance(m.get("seq"), int):
+        return m["seq"]
+    if m.get("head") == log.GENESIS:
+        return 0
+    for r in log.read(log_path):
+        if r.get("hash") == m.get("head"):
+            return r["seq"]
+    # the record is gone (the log was replaced): fall back to the marked step of its own session
+    st = rewind.steps(log_path, m["session"])
+    return st[m["step"] - 1]["seq"] if 0 < m["step"] <= len(st) else 0
 
 
 def remove(log_path: str | Path, name: str) -> None:

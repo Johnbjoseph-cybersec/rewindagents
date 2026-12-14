@@ -1,6 +1,7 @@
 """Marks: bookmarks in time. `mark NAME` labels the current point; `rewind-to NAME` jumps back to it with
 every `rewind` safety check; `marks`/`unmark` manage them. Proven through the real hook."""
 import io
+import json
 import re
 import shlex
 import sys
@@ -202,6 +203,46 @@ class TestMarks(unittest.TestCase):
         code, _, err = cli(*self.L(), "unmark", "nope")
         self.assertNotEqual(code, 0)
         self.assertIn("marks: keep", err)
+
+    def test_rewind_to_covers_a_session_that_started_after_the_mark(self):
+        (self.d / "app.py").write_text("safe")
+        cli(*self.L(), "mark", "m2")                         # session s1, step 1
+        b = Agent(self.d, session="s2")                       # a new agent chat: a new session id
+        b.write("new.py", "junk")
+        b.write("app.py", "broken")
+        code, out, err = cli(*self.L(), "rewind-to", "m2", "-n")
+        self.assertEqual(code, 0, err)
+        self.assertIn("new.py", out)
+        self.assertIn("app.py", out)
+        self.assertEqual((self.d / "app.py").read_text(), "broken")   # a preview changes nothing
+        code, out, err = cli(*self.L(), "rewind-to", "m2")
+        self.assertEqual(code, 0, err)
+        self.assertIn("s2", out)
+        self.assertEqual((self.d / "app.py").read_text(), "safe")
+        self.assertFalse((self.d / "new.py").exists())
+        code, _, err = cli(*self.L(), "redo")                 # and the jump can be reversed
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.d / "app.py").read_text(), "broken")
+        self.assertEqual((self.d / "new.py").read_text(), "junk")
+
+    def test_rewind_to_still_refuses_a_hand_edit_made_after_another_session(self):
+        cli(*self.L(), "mark", "m")
+        Agent(self.d, session="s2").write("app.py", "agent")
+        (self.d / "app.py").write_text("my own edit")
+        code, _, err = cli(*self.L(), "rewind-to", "m")
+        self.assertEqual(code, 1)
+        self.assertIn("refused", err)
+        self.assertEqual((self.d / "app.py").read_text(), "my own edit")
+
+    def test_a_mark_made_before_seq_was_stored_is_placed_by_its_head(self):
+        cli(*self.L(), "mark", "old")
+        f = self.d / ".rewindagents" / "marks.json"
+        data = json.loads(f.read_text())
+        del data["old"]["seq"]                                # as written by the first release of marks
+        f.write_text(json.dumps(data))
+        Agent(self.d, session="s2").write("x.py", "junk")
+        self.assertEqual(cli(*self.L(), "rewind-to", "old")[0], 0)
+        self.assertFalse((self.d / "x.py").exists())
 
 
 if __name__ == "__main__":
