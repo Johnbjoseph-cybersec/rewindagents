@@ -356,7 +356,7 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
             return 1
         where = f"git worktree on branch {d['git_branch']}" if d["git_branch"] else "a plain directory (not a git repo)"
         print(f"run {d['name']}: {d['dir']}")
-        print(f"  {d['files']} files as they were right after step {d['step']} of session {d['session']}; {where}")
+        print(f"  {_count(d['files'], 'file')} as they were right after step {d['step']} of session {d['session']}; {where}")
         if d.get("drift"):
             print(f"  WARNING  {len(d['drift'])} file(s) changed after the steps this run starts before, so the run "
                   f"starts without those changes (your project keeps them):")
@@ -389,12 +389,12 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
             print(f"rewindagents: {e}", file=sys.stderr)
             return 1
         if a.cmd == "bundle":
-            print(f"wrote {rewind.relative(d['out'], root)}: session {d['session']}, {d['steps']} steps, "
-                  f"{d['records']} records, {d['objects']} stored files, {d['bytes']:,} bytes")
+            print(f"wrote {rewind.relative(d['out'], root)}: session {d['session']}, {_count(d['steps'], 'step')}, "
+                  f"{_count(d['records'], 'record')}, {_count(d['objects'], 'stored file')}, {d['bytes']:,} bytes")
             print(_redaction_line(d["redacted"]))
         else:
-            print(f"imported session {d['session']}: {d['steps']} steps, {d['records']} records, "
-                  f"{d['objects']} stored files ({d['already_here']} already here)")
+            print(f"imported session {d['session']}: {_count(d['steps'], 'step')}, {_count(d['records'], 'record')}, "
+                  f"{_count(d['objects'], 'stored file')} ({d['already_here']} already here)")
             print(f"  file paths moved from {d['from_root']} to {d['root']}")
             print(f"  replay it with: {invocation()} replay --session {d['session']}")
             if d["torn"]:
@@ -452,7 +452,7 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
             print(f"rewindagents: {e}", file=sys.stderr)
             return 1
         print(f"wrote {rewind.relative(d['out'], rewind.project_root(a.log))}: session {d['session']}, "
-              f"{len(d['steps'])} steps, {d['bytes']:,} bytes")
+              f"{_count(len(d['steps']), 'step')}, {d['bytes']:,} bytes")
         print(_redaction_line(d["redacted"] if d["redact"] else None))
         if not d["chain_ok"]:
             print(f"rewindagents: the log does not verify ({d['chain_msg']}); the page says so", file=sys.stderr)
@@ -1117,10 +1117,15 @@ def _refused(p: dict, a: argparse.Namespace) -> None:
               f"`{invocation()} rewind {p['steps']} --session {p['session']}`", file=sys.stderr)
 
 
+def _count(n: int, word: str) -> str:
+    """'1 step', '2 steps': the count and the noun agree, as in the rest of the CLI's output."""
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
 def _report(p: dict, dry_run: bool, root) -> None:
     verb = "would" if dry_run else "did"
     print(f"session {p['session']}: rewind to step {p['to_step']} of {p['steps']} ({verb} change "
-          f"{len(p['restore']) + len(p['delete'])} files)")
+          f"{_count(len(p['restore']) + len(p['delete']), 'file')})")
     for path, _ in p["restore"]:
         print(f"  restore  {rewind.relative(path, root)}")
     for path in p["delete"]:

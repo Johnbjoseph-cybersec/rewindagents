@@ -85,7 +85,8 @@ def lines_redacted(entries: list[dict], root: Path | None = None, width: int = 8
         tail = "  (latest)" if e["latest"] else ""
         rw = f" ({e['rewinds']} rewind{'s' if e['rewinds'] != 1 else ''})" if e["rewinds"] else ""
         out.append(f"{e['session']}  {when(e['first'])} to {when(e['last'])}  "
-                   f"{e['steps']} steps{rw}  {len(e['files'])} files{tail}")
+                   f"{e['steps']} step{'s' if e['steps'] != 1 else ''}{rw}  "
+                   f"{len(e['files'])} file{'s' if len(e['files']) != 1 else ''}{tail}")
         if e["files"]:
             names = ", ".join(e["files"][:SHOW_FILES])
             more = len(e["files"]) - SHOW_FILES

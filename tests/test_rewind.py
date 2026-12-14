@@ -271,7 +271,7 @@ class TestCli(unittest.TestCase):
             self.assertEqual(cli("--log", str(Path(d, "none.jsonl")), "rewind", "0")[0], 2)
             code, out, _ = cli("--log", str(a.log), "rewind", "0", "--dry-run")
             self.assertEqual(code, 0)
-            self.assertIn("would change 1 files", out)
+            self.assertIn("would change 1 file)", out)
             self.assertTrue(Path(d, "app.py").exists())
 
     def test_rewind_cli_exits_1_when_a_file_cannot_be_restored(self):

@@ -37,6 +37,27 @@ class Here:
         os.chdir(self.old)
 
 
+class TestCountsAgreeWithTheirNoun(unittest.TestCase):
+    """`sessions` printed "1 steps  1 files", `export` "1 steps", `rewind --dry-run` "would change 1 files",
+    `bundle`/`import` "1 steps"; `summary` and `undo` already said "1 step" / "1 file"."""
+
+    def test_one_step_and_one_file_read_singular(self):
+        with TemporaryDirectory() as d:
+            a = Agent(d)
+            a.write("app.py", "v1")
+            L = ("--log", str(a.log))
+            out = cli(*L, "sessions")[1]
+            self.assertIn("  1 step  1 file", out)
+            out = cli(*L, "export", "--out", str(Path(d, "r.html")))[1]
+            self.assertIn("session s1, 1 step, ", out)
+            out = cli(*L, "rewind", "0", "--dry-run")[1]
+            self.assertIn("(would change 1 file)", out)
+            out = cli(*L, "bundle", "--out", str(Path(d, "b.json")))[1]
+            self.assertIn("session s1, 1 step, 2 records, ", out)
+            a.write("app.py", "v2")
+            out = cli(*L, "sessions")[1]
+            self.assertIn("  2 steps  1 file", out)
+
 class TestReplayStep(unittest.TestCase):
     """F3: `replay 2` failed with "unrecognized arguments: 2" while diff/rewind/revert take N positionally."""
 
