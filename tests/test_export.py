@@ -253,6 +253,20 @@ class TestCli(unittest.TestCase):
             self.assertIn(f"wrote .rewindagents/replay-s1.html: session s1, 5 steps, {page.stat().st_size:,} bytes", out)
             self.assertTrue(page.read_text().startswith("<!doctype html>"))
 
+    def test_the_default_file_stays_a_direct_child_of_the_store_whatever_the_session_id(self):
+        # a session id comes from the agent's hook payload: '/' made directories, '../' left .rewindagents/
+        for sid in ("../../../x", "a/b", "c:\\d"):
+            with TemporaryDirectory() as d:
+                a = wrecked(d, sid)
+                code, out, err = cli("--log", str(a.log), "export", "--session", sid)
+                self.assertEqual((code, err), (0, ""), sid)
+                store = Path(d, ".rewindagents").resolve()
+                pages = [p for p in Path(d).resolve().rglob("*.html")]
+                self.assertEqual(len(pages), 1, (sid, pages))
+                self.assertEqual(pages[0].parent, store, sid)
+                self.assertRegex(pages[0].name, r"^replay-[A-Za-z0-9._-]+-[0-9a-f]{8}\.html$")
+                self.assertIn(f"wrote .rewindagents/{pages[0].name}", out)
+
     def test_out_session_and_no_diffs_flags(self):
         with TemporaryDirectory() as d:
             wrecked(d, "old")
