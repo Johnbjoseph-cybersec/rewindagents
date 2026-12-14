@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -239,6 +240,11 @@ def main(argv: list[str] | None = None) -> int:
     a.explicit_log = explicit_log
     if not explicit_log:
         a.log = str(project.default_log())
+        if a.cmd in ("guard", "unguard") and not Path(a.log).exists():
+            root = _first_store_root(Path.cwd())
+            if root is not None:
+                a.log = str(root / project.STORE / "log.jsonl")
+                print(f"project: {root}")
     try:
         return _dispatch(a, explicit_log)
     except sessions.SessionError as e:
@@ -248,6 +254,31 @@ def main(argv: list[str] | None = None) -> int:
         what = f"{e.strerror}: {e.filename}" if e.strerror and e.filename else str(e)
         print(f"rewindagents: {what}", file=sys.stderr)
         return 1
+
+
+def _first_store_root(cwd: Path) -> Path | None:
+    """With no log yet: the directory the hook will record into for an agent working anywhere in this project,
+    when that is not `cwd`. A `.rewindagents/` written in a subdirectory (a guard.json, say) would make the hook
+    stop its walk up there (project.find_store_root), splitting one project's steps across two logs, and the
+    hook at the root would never read that guard. So: an existing store above, else the enclosing git
+    repository's top level, else what the hook would use (project.root_for: CLAUDE_PROJECT_DIR). None: cwd."""
+    real = lambda p: Path(os.path.realpath(p))                 # noqa: E731
+    cwd = Path(os.path.abspath(cwd))
+    root = project.find_store_root(cwd)
+    if root is None:
+        try:
+            home = real(Path.home())
+        except RuntimeError:
+            home = None
+        for d in (cwd, *cwd.parents):
+            if home is not None and d != cwd and (real(d) == home or real(d) in home.parents):
+                break                       # the same limit as the hook's walk: never climb into or above ~
+            if (d / ".git").exists():
+                root = d
+                break
+    if root is None:
+        root = project.root_for(cwd)
+    return None if real(root) == real(cwd) else root
 
 
 def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
