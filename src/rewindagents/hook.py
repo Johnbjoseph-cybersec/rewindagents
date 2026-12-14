@@ -417,7 +417,7 @@ def _file_url_path(url) -> Path | None:
     host, sep, rest = url[len("file://"):].partition("/")
     if not sep or host not in ("", "localhost"):
         return None
-    import re      # here, not at the top: the hook's start imports no `re` (see test_hook_fast_path)
+    import re    
     raw = re.sub(rb"%([0-9A-Fa-f]{2})", lambda m: bytes([int(m[1], 16)]), ("/" + rest).encode("utf-8"))
     path = raw.decode("utf-8", "surrogateescape")
     return Path(path[1:] if re.match(r"/[A-Za-z]:", path) else path)
