@@ -365,6 +365,60 @@ def probe_hooks(name: str, path: Path, timeout: float = 30.0) -> str | None:
     return None
 
 
+def _other_hook_argv(command: str) -> tuple[list[str], dict[str, str]] | None:
+    """A harmless `--version` run of another rewindagents hook command, as (argv, environment additions), when the
+    command is recognisably one: `[PYTHONPATH=DIR] PYTHON -m rewindagents hook [--agent NAME]`, PYTHON's file name
+    being python, python3 or python3.N, or `PATH/rewindagents hook [--agent NAME]` (the console script). Anything
+    else (another variable, another word, a shell operator) gives None and is reported, never run."""
+    import re
+    try:
+        ws = hook.words(command)
+    except ValueError:
+        return None
+    env = {}
+    if ws and ws[0].startswith("PYTHONPATH="):
+        env["PYTHONPATH"] = ws.pop(0).split("=", 1)[1]
+    if len(ws) >= 2 and ws[-2] == "--agent" and ws[-1] in agents.AGENTS:
+        ws = ws[:-2]
+    if not ws or not ws[0]:
+        return None
+    name = Path(ws[0]).name
+    if ws[1:] == ["-m", "rewindagents", "hook"] and re.fullmatch(r"python(3(\.[0-9]+)?)?", name):
+        return [ws[0], "-m", "rewindagents", "--version"], env
+    if ws[1:] == ["hook"] and name == "rewindagents" and not env:
+        return [ws[0], "--version"], env
+    return None
+
+
+def probe_other(command: str, timeout: float = 5.0) -> tuple[bool, str | None]:
+    """(tested, why it cannot run) for a rewindagents hook command that is not the one this install writes.
+
+    John's rule (2026-12-14): such a command is run only when _other_hook_argv recognises it, and then only as
+    `--version` (prints the version, records nothing, writes nothing): an argv list with no shell, no stdin, a
+    short timeout, in a new empty directory so `-m` cannot import a package from the project. That proves the
+    interpreter exists and can import rewindagents, which is what a hook that "records nothing" usually lacks;
+    it does not prove a record gets written, so status still marks it as not tested for recording.
+    (False, None): not recognised, nothing was run."""
+    got = _other_hook_argv(command)
+    if got is None:
+        return False, None
+    argv, extra = got
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+    env.update(extra)
+    with tempfile.TemporaryDirectory(prefix="rewindagents-probe-") as d:
+        try:
+            r = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, cwd=d, env=env,
+                               timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return True, f"`{' '.join(argv)}` did not answer in {timeout:g} s"
+        except OSError as e:
+            return True, f"{argv[0]}: {e.strerror or e}"
+    if r.returncode == 0 and r.stdout.startswith("rewindagents "):
+        return True, None
+    err = [l for l in (r.stderr or "").splitlines() if l.strip()]
+    return True, (err[-1].strip()[:200] if err else f"`{' '.join(argv)}` exited {r.returncode}")
+
+
 def store_size(store: Path) -> int:
     total = 0
     for dirpath, _, files in os.walk(store):
@@ -400,6 +454,7 @@ def status(global_: bool = False, root: Path | None = None, home: Path | None = 
     out = out or sys.stdout
     run = hook.invocation()
     bad, shown, hooked, failing, partial, unprobed, unreadable, from_home = 0, 0, 0, 0, 0, 0, [], 0
+    other_failing: list[str] = []
 
     def files():
         for name in agents.AGENTS:
@@ -438,10 +493,25 @@ def status(global_: bool = False, root: Path | None = None, home: Path | None = 
             line, why = "ok", ""
             hooked += 1
         elif st == "other":
-            # Not run by the probe: only the command this install writes is ever executed (probe_hooks).
+            # Not run by the full probe: only the command this install writes is ever executed (probe_hooks).
+            # A recognisable rewindagents hook gets a `--version` run (probe_other); anything else is not run.
             line, why = "ok", "another rewindagents hook, not tested by status"
             hooked += 1
             unprobed += 1
+            if probe and os.name == "posix":
+                mine = hook.hook_command(name)
+                others = sorted({c for cmds in agents.commands_in(agents.AGENTS[name], t).values() for c in cmds
+                                 if hook.ours(c) and c != mine})
+                results = [probe_other(c) for c in others]
+                broken = [(c, w) for c, (_, w) in zip(others, results) if w]
+                if broken:
+                    hooked -= 1
+                    unprobed -= 1
+                    bad += 1
+                    other_failing.append(name)
+                    line, why = "FAILING", f"another rewindagents hook that cannot run: {broken[0][1]}"
+                elif others and all(tested for tested, _ in results):
+                    why = "another rewindagents hook; its Python runs rewindagents, recording not tested"
         elif any(hook.ours(c) for cmds in agents.commands_in(agents.AGENTS[name], t).values() for c in cmds):
             # e.g. a config from before PostToolUseFailure was hooked: failed shell commands go unrecorded.
             line, why = "PARTIAL", "not on every event: some steps are not recorded"
@@ -469,7 +539,11 @@ def status(global_: bool = False, root: Path | None = None, home: Path | None = 
         # init --yes refuses the same file ("cannot read it"), so that alone is no fix: the file must change first
         print(f"{', '.join(unreadable)} cannot be read: fix {'its' if len(unreadable) == 1 else 'their'} JSON "
               f"(the error above gives line and column) or move it aside, then: {run} init --yes{gflag}", file=out)
-    if bad > failing + partial + len(unreadable):
+    if other_failing:
+        print(f"A FAILING hook records nothing, and your agent does not show its error. That hook was not written "
+              f"by this install: remove it with `{run} init --undo{gflag} --agent {other_failing[0]}`, then "
+              f"`{run} init --yes{gflag}`.", file=out)
+    if bad > failing + partial + len(unreadable) + len(other_failing):
         print(f"A stale hook records nothing. Fix: {run} init --yes{gflag}", file=out)
     if failing:
         print(f"A FAILING hook records nothing, and your agent does not show its error. Reinstall rewindagents "
