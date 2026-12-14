@@ -80,6 +80,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   `.rewindagents/`. Characters outside `[A-Za-z0-9._-]` now become `_`, plus a short hash of the real id;
   plain ids (Claude Code's UUIDs) keep `replay-<session>.html`. `--out` is unchanged.
   Tests: `tests/test_export.py`.
+- `history FILE` called a step that made a file larger than the 20 MB checkpoint limit `deleted` (the hook records
+  such a file with no hash, which history took for an absent file); a big file the agent created read the same.
+  They now read `changed (too big to checkpoint)` and `created (too big to checkpoint)`. Tests:
+  `tests/test_history.py`.
 - `rewind-to MARK` rewound only the session the mark was made in. Each new agent chat is a new session, so after
   "mark, then let the agent work" in a new chat it said "nothing to put back -- the files already match" and
   left every change. It now takes back every step recorded after the mark in any session (marks keep the log

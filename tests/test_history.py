@@ -85,5 +85,32 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(code, 1)
 
 
+class TestTooBigToCheckpoint(unittest.TestCase):
+    """A file over the hook's size limit (hook.MAX_CHECKPOINT_BYTES, 20 MB) is recorded with "skipped" and no
+    hash. history read a file that GREW past the limit as "deleted" (its after-entry has no "after" hash, which
+    it took for an absent file), and a big file the agent created the same way; the "too big" branch had no
+    test. The limit is lowered here so the files stay small."""
+
+    def test_a_file_that_grows_past_the_limit_is_changed_not_deleted(self):
+        from unittest.mock import patch
+        with TemporaryDirectory() as t:
+            d = Path(t)
+            a = Agent(d)
+            a.write("big.bin", "x" * 10)                                   # step 1: created, copied
+            with patch.object(hook, "MAX_CHECKPOINT_BYTES", 16):
+                a.write("big.bin", "y" * 64)                               # step 2: grows past the limit
+                a.write("big.bin", "z" * 64)                               # step 3: big before and after
+                a.write("new.bin", "n" * 64)                               # step 4: created big
+            rows, _ = history.file_history(a.log, str(d / "big.bin"))
+            self.assertEqual([(r["step"], r["change"]) for r in rows],
+                             [(1, "created"), (2, "changed (too big to checkpoint)"),
+                              (3, "changed (too big to checkpoint)")])
+            rows, _ = history.file_history(a.log, str(d / "new.bin"))
+            self.assertEqual([(r["step"], r["change"]) for r in rows], [(4, "created (too big to checkpoint)")])
+            code, out, _ = cli("--log", str(a.log), "history", str(d / "big.bin"))
+            self.assertEqual(code, 0)
+            self.assertRegex(out, r"step +3 +changed \(too big to checkpoint\)")
+
+
 if __name__ == "__main__":
     unittest.main()
