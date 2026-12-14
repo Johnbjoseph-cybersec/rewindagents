@@ -160,6 +160,38 @@ class TestUndo(unittest.TestCase):
         self.assertEqual((self.d / "app.py").read_text(), "wrecked")
         self.assertTrue(verify(self.a.log)[0])
 
+    def test_undo_right_after_a_revert_reverses_the_revert(self):
+        # steps 1 f.txt a->A, 2 g.txt, 3 f.txt h->H; `revert 1` leaves "a ... H". `undo` used to aim at the
+        # step before the agent's last change (step 2) and rewind past the revert too: f.txt became "A ... h",
+        # undoing step 3 AND silently putting step 1's change back. Undo undoes the last action: the revert.
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "f.txt").write_text("a\nmiddle\nh\n")
+            a = Agent(d)
+            a.write("f.txt", "A\nmiddle\nh\n")        # step 1
+            a.write("g.txt", "g\n")                    # step 2
+            a.write("f.txt", "A\nmiddle\nH\n")        # step 3
+            L = ("--log", str(a.log))
+            code, _, err = cli(*L, "revert", "1")      # step 4
+            self.assertEqual(code, 0, err)
+            self.assertEqual((d / "f.txt").read_text(), "a\nmiddle\nH\n")
+            code, out, err = cli(*L, "undo", "-n")
+            self.assertEqual(code, 0, err)
+            self.assertIn("undo the revert of step 1", out)
+            code, out, err = cli(*L, "undo")
+            self.assertEqual(code, 0, err)
+            self.assertEqual((d / "f.txt").read_text(), "A\nmiddle\nH\n")   # as before the revert
+            self.assertEqual((d / "g.txt").read_text(), "g\n")
+            code, _, _ = cli(*L, "redo")                                        # redo re-applies the revert
+            self.assertEqual(code, 0)
+            self.assertEqual((d / "f.txt").read_text(), "a\nmiddle\nH\n")
+            cli(*L, "undo")                                                     # the revert again
+            code, _, _ = cli(*L, "undo")                                        # then the agent's step 3
+            self.assertEqual(code, 0)
+            self.assertEqual((d / "f.txt").read_text(), "A\nmiddle\nh\n")
+            self.assertTrue((d / "g.txt").exists())
+            self.assertTrue(verify(a.log)[0])
+
     def test_redo_with_nothing_to_redo_exits_one(self):
         code, _, err = self.redo()
         self.assertEqual(code, 1)
