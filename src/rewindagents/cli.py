@@ -768,12 +768,19 @@ def _blame(a: argparse.Namespace) -> int:
     head, sep, tail = a.target.rpartition(":")
     if sep and tail.isdigit() and head and not Path(a.target).exists():
         path, line = head, int(tail)
+    root = rewind.project_root(a.log)
     try:
         b = bl.blame(a.log, path, a.session)
+    except bl.NoVersions:
+        session = a.session or rewind.latest_session(a.log)
+        rel = rewind.relative(Path(path).resolve(), root)
+        print(f"rewindagents: no recorded step in session {session} changed {rel}", file=sys.stderr)
+        for line in _elsewhere(a.log, path, rel, session, "blame"):
+            print(line, file=sys.stderr)
+        return 1
     except rewind.RewindError as e:
         print(f"rewindagents: {e}", file=sys.stderr)
         return 1
-    root = rewind.project_root(a.log)
     rel = rewind.relative(b["target"], root)
     rows = b["lines"]
 
@@ -817,6 +824,25 @@ def _blame(a: argparse.Namespace) -> int:
     return 0
 
 
+def _elsewhere(log_path, path, rel: str, session: str, cmd: str) -> list[str]:
+    """Where to look next when `history` / `blame` found no step for `path` in `session`: the files under it
+    (a directory has no timeline of its own), and the log's other sessions (each agent chat is one)."""
+    from . import history as hist
+    out: list[str] = []
+    root = rewind.project_root(log_path)
+    under = hist.paths_under(log_path, path, session) if Path(path).is_dir() else []
+    if under:
+        out.append(f"  {rel} is a directory; files under it the agent changed in session {session}:")
+        out += [f"    {rewind.relative(p, root)}" for p in under]
+        out.append(f"  then: {invocation()} {cmd} FILE")
+    others = len({r["session"] for r in log.read(log_path)} - {session})
+    if others:
+        out.append(f"  the log has {others} other session{'s' if others != 1 else ''}: "
+                   f"`{invocation()} sessions --grep {shlex.quote(rel)}` lists the ones that mention it, then add "
+                   f"--session ID")
+    return out
+
+
 def _history(a: argparse.Namespace) -> int:
     from . import history as hist
     rows, target = hist.file_history(a.log, a.file, a.session)
@@ -824,7 +850,9 @@ def _history(a: argparse.Namespace) -> int:
     rel = rewind.relative(target, root)
     session = a.session or rewind.latest_session(a.log)
     if not rows:
-        print(f"the agent never created, changed or deleted {rel} in this session")
+        print(f"the agent never created, changed or deleted {rel} in session {session}")
+        for line in _elsewhere(a.log, a.file, rel, session, "history"):
+            print(line)
         return 1
     print(f"{rel}: {len(rows)} change{'s' if len(rows) != 1 else ''} in session {session} (oldest first)")
     for r in rows:

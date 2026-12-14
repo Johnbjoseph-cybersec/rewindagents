@@ -129,5 +129,23 @@ class TestBlame(unittest.TestCase):
         self.assertIn("not text", err)
 
 
+class TestNoMatchSaysWhereToLook(unittest.TestCase):
+    """`blame nope.py` said "`history nope.py` lists the steps that did" (there are none; and the hint had no
+    command prefix) and named no session."""
+
+    def test_names_the_session_the_command_and_the_other_sessions(self):
+        with TemporaryDirectory() as t:
+            d = Path(t).resolve()
+            a = Agent(d, "sess-aaa")
+            a.write("app.py", "a\n")
+            Agent(d, "sess-bbb").bash("echo hi", lambda d: None)
+            code, _, err = cli("--log", str(a.log), "blame", str(d / "app.py"))
+            self.assertEqual(code, 1)
+            self.assertIn("no recorded step in session sess-bbb changed app.py", err)
+            self.assertNotIn("lists the steps that did", err)
+            self.assertIn("the log has 1 other session", err)
+            self.assertIn("sessions --grep app.py", err)
+
+
 if __name__ == "__main__":
     unittest.main()

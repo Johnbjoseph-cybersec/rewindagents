@@ -112,5 +112,36 @@ class TestTooBigToCheckpoint(unittest.TestCase):
             self.assertRegex(out, r"step +3 +changed \(too big to checkpoint\)")
 
 
+class TestNoMatchSaysWhereToLook(unittest.TestCase):
+    """`history nope.py` said "never ... in this session" without naming it, and `history src` (a directory)
+    said the same although steps changed src/util.py. Each agent chat is a new session, so the line must name
+    the session and point at the others."""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.d = Path(self.tmp.name).resolve()
+        a = Agent(self.d, "sess-aaa")
+        a.write("src/util.py", "x\n")
+        Agent(self.d, "sess-bbb").bash("echo hi")
+        self.log = str(a.log)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_names_the_session_and_the_other_sessions(self):
+        code, out, _ = cli("--log", self.log, "history", str(self.d / "nope.py"))
+        self.assertEqual(code, 1)
+        self.assertIn("never created, changed or deleted nope.py in session sess-bbb", out)
+        self.assertIn("the log has 1 other session", out)
+        self.assertIn("sessions --grep nope.py", out)
+
+    def test_a_directory_lists_the_files_under_it_that_have_history(self):
+        code, out, _ = cli("--log", self.log, "history", str(self.d / "src"), "--session", "sess-aaa")
+        self.assertEqual(code, 1)
+        self.assertIn("src is a directory", out)
+        self.assertIn("    src/util.py", out)
+        self.assertIn("history FILE", out)
+
+
 if __name__ == "__main__":
     unittest.main()
