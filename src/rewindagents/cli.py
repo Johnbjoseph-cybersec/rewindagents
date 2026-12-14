@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="how many of the agent's most recent change-steps to take back (default 1)")
     ud.add_argument("--all", action="store_true",
                     help="take back everything the agent changed, back to before its first change")
-    ud.add_argument("--session", help="default: the session that wrote the last record")
+    ud.add_argument("--session", help="default: the newest session with a change still in place")
     ud.add_argument("--only", action="append", metavar="PATH",
                     help="undo only this file (or the files under this directory); repeat for more")
     ud.add_argument("-n", "--dry-run", action="store_true", help="show what undo would put back, change nothing")
@@ -119,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="undo even over a file you changed by hand after the agent (your bytes are kept as a "
                          "step, so the undo can itself be reversed with `redo`)")
     rd = sub.add_parser("redo", help="reverse the last `undo` / `rewind` / `rewind-to`: restore what it took back")
-    rd.add_argument("--session", help="default: the session that wrote the last record")
+    rd.add_argument("--session", help="default: the newest session whose last step is an undo")
     rd.add_argument("-n", "--dry-run", action="store_true", help="show what redo would restore, change nothing")
     rd.add_argument("--force", action="store_true", help="redo even over a file you changed by hand since")
     mk = sub.add_parser("mark", help="bookmark the point in time you are at now with a name, to jump back to "
@@ -149,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     gd.add_argument("--check", action="store_true",
                     help="list every guarded file the session's steps changed and that is still changed "
                          "(exit 1 if any)")
-    gd.add_argument("--session", help="with --check; default: the session that wrote the last record")
+    gd.add_argument("--session", help="with --check; default: the newest session with a change still in place")
     ug = sub.add_parser("unguard", help="stop guarding a pattern")
     ug.add_argument("pattern", help="a pattern exactly as `guard` lists it")
     bl = sub.add_parser("blame", help="which agent step wrote each line of a file (FILE), or one line "
@@ -491,7 +491,28 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
 def _undo_redo(a: argparse.Namespace) -> int:
     """`undo [N]` / `redo`: the panic-moment front door over rewind. No step numbers -- undo counts back
     over the agent's own change-steps from where the files are now; redo reverses the last undo."""
-    session = a.session or rewind.latest_session(a.log)
+    only = getattr(a, "only", None)
+    hits = rewind._matcher(only) if only else None
+
+    def live_of(st: list[dict]) -> list[dict]:
+        live = rewind.live_changes(st)
+        if hits:
+            # `undo --only FILE` means the agent's last change TO that file, not its last change overall
+            live = [s for s in live if any(hits(c.get("path") or "") for c in s.get("checkpoints") or [])]
+        return live
+
+    if a.session:
+        session = a.session
+    else:
+        # the newest session that has something to undo (or redo): a new agent chat that only read files
+        # is the newest session, and must not hide the changes of the one before it
+        wants = (lambda st: rewind.redo_target(st) is not None) if a.cmd == "redo" else live_of
+        session, newest = rewind.newest_session_where(a.log, wants)
+        if session is not None and session != newest:
+            what = "has nothing to redo" if a.cmd == "redo" else "changed no files that are still changed"
+            if only:
+                what = f"has no change to {', '.join(only)} that is still in place"
+            print(f"(session {session}; the newest session, {newest}, {what})")
     if session is None:
         print(f"rewindagents: nothing is recorded yet, so there is nothing to {a.cmd}", file=sys.stderr)
         return 1
@@ -505,11 +526,7 @@ def _undo_redo(a: argparse.Namespace) -> int:
             return 1
         human = "redo the last undo"
     else:
-        live = rewind.live_changes(all_steps)
-        if getattr(a, "only", None):
-            # `undo --only FILE` means the agent's last change TO that file, not its last change overall
-            hits = rewind._matcher(a.only)
-            live = [s for s in live if any(hits(c.get("path") or "") for c in s.get("checkpoints") or [])]
+        live = live_of(all_steps)
         if not live:
             if getattr(a, "only", None):
                 print(f"rewindagents: nothing to undo -- the agent has no change to {', '.join(a.only)} that is "
@@ -657,10 +674,13 @@ def _guard(a: argparse.Namespace) -> int:
     if not patterns:
         print("nothing guarded, so nothing to check")
         return 0
-    session = a.session or rewind.latest_session(a.log)
+    session, newest = (a.session, a.session) if a.session else \
+        rewind.newest_session_where(a.log, lambda st: bool(rewind.live_changes(st)))
     if session is None:
         print("nothing recorded yet")
         return 0
+    if session != newest:
+        print(f"(session {session}; the newest session, {newest}, changed no files that are still changed)")
     all_steps = rewind.steps(a.log, session)
     seen: dict[str, int] = {}
     for s in rewind.live_changes(all_steps):

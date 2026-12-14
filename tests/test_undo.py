@@ -223,6 +223,35 @@ class TestUndo(unittest.TestCase):
         self.assertIn("app.py: changed outside any recorded step", out)
         self.assertIn("a real redo refuses this", out)
 
+    def test_undo_and_redo_skip_a_newer_session_that_changed_nothing(self):
+        # a new agent chat that only ran a command is the newest session; undo used to say "nothing to undo"
+        Agent(self.d, session="s2").bash("pytest")
+        code, out, err = self.undo()
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.d / "app.py").read_text(), "v2")    # s1's last change taken back
+        self.assertIn("session s1", out)
+        self.assertIn("newest session, s2", out)
+        Agent(self.d, session="s3").bash("ls")                     # another read-only chat
+        code, out, err = self.redo()
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.d / "app.py").read_text(), "wrecked")
+        self.assertTrue(verify(self.a.log)[0])
+
+    def test_undo_session_option_still_wins(self):
+        Agent(self.d, session="s2").bash("pytest")
+        code, _, err = self.undo("--session", "s2")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing to undo", err)
+        self.assertEqual((self.d / "app.py").read_text(), "wrecked")
+
+    def test_undo_takes_the_newest_session_that_changed_something(self):
+        Agent(self.d, session="s2").write("other.py", "from s2")
+        code, out, _ = self.undo()
+        self.assertEqual(code, 0)
+        self.assertFalse((self.d / "other.py").exists())           # s2's own change, not s1's
+        self.assertEqual((self.d / "app.py").read_text(), "wrecked")
+        self.assertNotIn("newest session", out)
+
     def test_nothing_recorded_yet_exits_one(self):
         with TemporaryDirectory() as d:
             log = Path(d) / ".rewindagents" / "log.jsonl"

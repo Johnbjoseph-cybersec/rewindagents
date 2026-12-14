@@ -65,6 +65,12 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   step is recorded only when every swap worked; on any failure every file stays as it was, nothing is
   recorded, and the message names each file it could not write and why, so the same command works once that is
   fixed. File writes now also happen inside the store lock. Tests: `tests/test_apply_failure.py`.
+- `undo`, `redo` and `guard --check` looked only at the session that wrote the last record. Each agent chat
+  is a new session, so opening one that only read files or ran tests made `undo` say "nothing to undo" and
+  `guard --check` say no guarded file changed. Without `--session` they now take the newest session that has
+  something for them (a change still in place; for `redo`, an undo to reverse) and say so when it is not the
+  newest: `(session X; the newest session, Y, changed no files that are still changed)`. Tests:
+  `tests/test_undo.py`, `tests/test_guard.py`.
 - After an editable install (`pip install -e .`) the next-step hints in `summary`, `revert`, `rewind`, `status`
   and `init` said `python3 -m rewindagents ...`, as if running from a bare clone. Run from a venv that is not
   activated, that command fails with "No module named rewindagents", including the "undo it with" line after a
