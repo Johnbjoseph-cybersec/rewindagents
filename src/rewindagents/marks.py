@@ -69,8 +69,13 @@ def _save(log_path: str | Path, data: dict) -> None:
     os.replace(tmp, f)
 
 
-def set_mark(log_path: str | Path, name: str, session: str | None = None) -> dict:
-    """Mark the current point of `session` (default: the session that wrote the last record)."""
+class ExistsError(MarkError):
+    """The name is already a mark: `mark` never moves one silently (`--force` does)."""
+
+
+def set_mark(log_path: str | Path, name: str, session: str | None = None, force: bool = False) -> dict:
+    """Mark the current point of `session` (default: the session that wrote the last record). A name that is
+    already a mark raises ExistsError unless `force`; then the result carries the old point as "moved_from"."""
     if not NAME.match(name or "") or name.isdigit():
         raise MarkError(f"'{name}' is not a usable mark name: use letters, digits, '.', '_' or '-', "
                         f"starting with a letter or digit (and not a bare number)")
@@ -78,10 +83,15 @@ def set_mark(log_path: str | Path, name: str, session: str | None = None) -> dic
     if session is None:
         raise MarkError("nothing is recorded yet, so there is no point to mark")
     data = load(log_path, strict=True)
+    old = data.get(name)
+    if old is not None and not force:
+        raise ExistsError(f"a mark named '{name}' already exists (step {old['step']} of session "
+                          f"{old['session']}); nothing changed. Pick another name, or move it here with "
+                          f"`mark --force {name}`")
     step = len(rewind.steps(log_path, session))
     data[name] = {"session": session, "step": step, "head": log.head(log_path), "created": time.time()}
     _save(log_path, data)
-    return data[name]
+    return {**data[name], "moved_from": old} if old is not None else data[name]
 
 
 def get(log_path: str | Path, name: str) -> dict:
@@ -95,7 +105,8 @@ def get(log_path: str | Path, name: str) -> dict:
 def remove(log_path: str | Path, name: str) -> None:
     data = load(log_path, strict=True)
     if name not in data:
-        raise MarkError(f"no mark named '{name}'")
+        have = ", ".join(sorted(data)) or "none yet"
+        raise MarkError(f"no mark named '{name}' (marks: {have})")
     del data[name]
     _save(log_path, data)
 

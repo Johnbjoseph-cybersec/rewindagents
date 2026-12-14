@@ -155,6 +155,26 @@ class TestMarks(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("marks.json", out)
 
+    def test_mark_refuses_an_existing_name_and_force_moves_it(self):
+        cli(*self.L(), "mark", "before")                     # at step 1
+        self.a.write("app.py", "later")                      # step 2
+        code, out, err = cli(*self.L(), "mark", "before")
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("already exists (step 1", err)
+        self.assertIn("mark --force before", err)
+        self.assertEqual(marks.get(self.a.log, "before")["step"], 1)   # the first point is kept
+        code, out, _ = cli(*self.L(), "mark", "--force", "before")
+        self.assertEqual(code, 0)
+        self.assertIn("moved mark 'before' from step 1", out)
+        self.assertEqual(marks.get(self.a.log, "before")["step"], 2)
+
+    def test_unmark_of_an_unknown_name_lists_the_marks(self):
+        cli(*self.L(), "mark", "keep")
+        code, _, err = cli(*self.L(), "unmark", "nope")
+        self.assertNotEqual(code, 0)
+        self.assertIn("marks: keep", err)
+
 
 if __name__ == "__main__":
     unittest.main()

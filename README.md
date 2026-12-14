@@ -99,7 +99,7 @@ All of them use the same checks as `rewind`: they refuse and change nothing when
 edit (add `--force` to go ahead; your bytes are kept as a step), take `--dry-run` (`-n`) to preview, and
 `undo` and `rewind-to` take `--only PATH` (`undo --only FILE` takes back the agent's last change to that
 file, keeping everything else). Marks are kept in `.rewindagents/marks.json`, beside the log, not in
-its hash chain.
+its hash chain. `mark` refuses a name that is already a mark; `mark --force NAME` moves it.
 
 A guard never stops the agent (the hook never blocks). The moment a tool call changes a guarded file, Claude
 Code shows you a warning with the command that puts the file back, and the agent is told the file is guarded;
