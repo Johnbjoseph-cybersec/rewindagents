@@ -41,5 +41,24 @@ class TestWorkflow(unittest.TestCase):
                 self.assertRegex(u, r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$", f"{wf.name}: {u}")
 
 
+class TestDependabot(unittest.TestCase):
+    """The actions are pinned to SHAs, which never update by themselves; nothing proposed updates for them, or
+    for the VS Code extension's npm dev dependencies."""
+
+    def test_actions_and_the_extension_get_version_updates(self):
+        f = ROOT / ".github" / "dependabot.yml"
+        self.assertTrue(f.is_file())
+        text = f.read_text(encoding="utf-8")
+        self.assertRegex(text, r"(?m)^version: 2$")
+        blocks = re.split(r"(?m)^  - ", text)[1:]
+        got = {}
+        for b in blocks:
+            eco = re.search(r"package-ecosystem:\s*(\S+)", b).group(1)
+            got[eco] = (re.search(r"directory:\s*(\S+)", b).group(1), re.search(r"interval:\s*(\S+)", b).group(1))
+        self.assertEqual(got.get("github-actions"), ("/", "weekly"))
+        self.assertEqual(got.get("npm"), ("/vscode", "weekly"))
+        self.assertTrue((ROOT / "vscode" / "package-lock.json").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

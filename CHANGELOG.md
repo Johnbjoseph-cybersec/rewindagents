@@ -12,6 +12,9 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   had (the undo preview tells you to rerun "without --dry-run (or -n)"). Tests: `tests/test_usable.py`.
 - `replay --last N`: list only the session's last N steps (a long session printed every step); a first line says
   how many earlier steps were left out. `replay --json --last N` does the same. Tests: `tests/test_usable.py`.
+- `.github/dependabot.yml`: weekly version-update pull requests for the GitHub Actions (pinned to commit SHAs,
+  which never move by themselves) and for the VS Code extension's npm dependencies in `vscode/`. Tests:
+  `tests/test_ci.py`.
 - `blame FILE` / `blame FILE:LINE`: which recorded step wrote each line (or `before` the session, or `by hand`
   after it), with the commands to see that step (`replay --step N --diff`) and take it back alone
   (`revert N`). Rebuilt from the stored copies; a version an `undo` or `rewind` restored keeps its original
