@@ -86,7 +86,7 @@ and `diff.run`'s own ordinary path.
 ## replay
 
 ```
-rewindagents replay --json [N | --step N] [--session ID] [--no-redact]
+rewindagents replay --json [N | --step N | --last N] [--session ID] [--no-redact]
 ```
 
 ```json
@@ -99,7 +99,7 @@ The same per-step rows as `summary --json`, plus `result`: the step's own record
 JSON **string** (via `json.dumps`, so a result that is itself a dict, a list or `null` still comes
 back as one predictable type, never three). With no step named, every step of the session is
 listed, as plain `replay` lists them; naming one (`replay N --json` or `replay --step N --json`)
-narrows the list to that step alone. `--diff` is not supported together with `--json` (a step's
+narrows the list to that step alone, and `--last N` to the session's last N steps. `--diff` is not supported together with `--json` (a step's
 diff has its own shape -- `diff --json`); the combination is a usage error, exit 2, same as any
 other option this command cannot use together.
 

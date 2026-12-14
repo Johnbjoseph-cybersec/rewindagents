@@ -100,6 +100,40 @@ class TestReplayStep(unittest.TestCase):
         self.assertIn("name different steps", e4)
 
 
+class TestReplayLast(unittest.TestCase):
+    """A long session's `replay` prints every step; at the panic moment you want the last few."""
+
+    def test_last_n_lists_only_the_last_steps_in_text_and_json(self):
+        with TemporaryDirectory() as d:
+            a = Agent(d)
+            for i in range(1, 31):
+                a.write(f"f{i}.py", str(i))
+            L = ("--log", str(a.log))
+            code, out, _ = cli(*L, "replay", "--last", "5")
+            self.assertEqual(code, 0)
+            rows = [line.split()[0] for line in out.splitlines() if line.strip()[:1].isdigit()]
+            self.assertEqual(rows, ["26", "27", "28", "29", "30"])
+            self.assertIn("25 earlier steps not shown", out)
+            self.assertNotIn("f25.py", out)
+            code, out, _ = cli(*L, "replay", "--last", "5", "--json")
+            self.assertEqual(code, 0)
+            self.assertEqual([s["files"] for s in json.loads(out)["steps"]], [[f"f{i}.py"] for i in range(26, 31)])
+            code, out, _ = cli(*L, "replay", "--last", "99")                  # more than there are: all of them
+            self.assertEqual(len([x for x in out.splitlines() if x.strip()[:1].isdigit()]), 30)
+            self.assertNotIn("not shown", out)
+
+    def test_bad_values_are_usage_errors(self):
+        with TemporaryDirectory() as d:
+            a = Agent(d)
+            a.write("a.py", "1")
+            for args in (("--last", "0"), ("--last", "x"), ("--last", "2", "--step", "1"), ("1", "--last", "2")):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    try:
+                        code = cli("--log", str(a.log), "replay", *args)[0]
+                    except SystemExit as e:
+                        code = e.code
+                self.assertEqual(code, 2, args)
+
 class TestSummary(unittest.TestCase):
     """F4: no short answer to "what did the agent just do?"."""
 

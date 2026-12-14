@@ -186,6 +186,8 @@
 <p>Run these from the project directory. They work on the latest session unless you pass <code>--session ID</code>.</p>
 <pre class="term"><code><span class="l"><span class="c"># one line per step: number, tool, file or command</span></span>
 <span class="l"><span class="p">$ </span><span class="sel">rewindagents replay</span></span>
+<span class="l"><span class="c"># only the last five steps</span></span>
+<span class="l"><span class="p">$ </span><span class="sel">rewindagents replay <span class="nb">--last 5</span></span></span>
 <span class="l"><span class="c"># step 12 in full: input, checkpoints, result</span></span>
 <span class="l"><span class="p">$ </span><span class="sel">rewindagents replay <span class="nb">--step 12</span></span></span>
 <span class="l"><span class="c"># what would change</span></span>
