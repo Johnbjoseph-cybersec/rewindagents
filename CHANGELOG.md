@@ -31,6 +31,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- `show` and the step lines of `sessions --grep` printed secrets (API keys, tokens) as recorded, while
+  `replay` replaces them because terminal output gets pasted into issues and chats. Both now replace them by
+  default, say on stderr how many, and take `--no-redact`. `--grep` still matches the recorded text.
+  Tests: `tests/test_replay_redact.py`.
 - `undo -n`, `redo -n` and `rewind-to NAME -n` exited 1 with no reason when a file had changed since (a hand
   edit); the real command then refused over it. The preview now prints the same WARNING block as
   `rewind --dry-run`: each such file, who changed it, and that a real run refuses unless you add `--force`.

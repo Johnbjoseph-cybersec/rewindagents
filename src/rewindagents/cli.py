@@ -43,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("head", help="print the current head hash")
     s = sub.add_parser("show", help="print recorded calls")
     s.add_argument("--session")
+    s.add_argument("--no-redact", action="store_true",
+                   help="print secrets (API keys, tokens, private keys, .env values) as recorded; by default "
+                        "they are replaced, as in replay")
     hk = sub.add_parser("hook", help="hook entry point (reads the agent's hook JSON on stdin; never blocks)")
     hk.add_argument("--agent", choices=sorted(agents.AGENTS), default=agents.DEFAULT,
                     help="which agent is calling (default: %(default)s)")
@@ -205,6 +208,9 @@ def main(argv: list[str] | None = None) -> int:
     se.add_argument("--grep", metavar="TEXT",
                     help="only sessions with a step whose command, file or input mentions TEXT (any case); "
                          "the matching steps are listed")
+    se.add_argument("--no-redact", action="store_true",
+                    help="print secrets in the --grep step lines as recorded; by default they are replaced, as "
+                         "in replay")
     se.add_argument("--json", action="store_true",
                     help="print one JSON object instead (format rewindagents-sessions): each session's id, "
                          "step count and first/last time")
@@ -393,8 +399,10 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
         if a.json:
             print(json.dumps(jsonout.sessions_payload_from(found), ensure_ascii=False))
             return 1 if a.grep and not found else 0
-        for line in sessions.lines(found, root=rewind.project_root(a.log)):
+        out, k = sessions.lines_redacted(found, root=rewind.project_root(a.log), redact=not a.no_redact)
+        for line in out:
             print(line)
+        diffs.redaction_note(k, sys.stderr)
         if a.grep and not found:
             print(f"rewindagents: no session mentions {a.grep!r}", file=sys.stderr)
             return 1
@@ -467,9 +475,16 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
     if a.cmd == "head":
         print(log.head(a.log))
         return 0
+    from . import redact as _redact
+    found = 0
     for rec in log.read(a.log, a.session):
+        args = rec["args"]
+        if not a.no_redact:                  # terminal output gets pasted into issues and chats, as for replay
+            args, k = _redact.value(args)
+            found += k
         print(f"{rec['seq']:>5}  {rec['session']}  {rec.get('event', '')}  {rec['tool']}  "
-              f"{json.dumps(rec['args'], ensure_ascii=False)}")
+              f"{json.dumps(args, ensure_ascii=False)}")
+    diffs.redaction_note(found, sys.stderr)
     return 0
 
 

@@ -468,7 +468,8 @@ rewindagents branch 12 --name try2   # keep the current files, then rewind to st
 - `replay` replaces secrets the way `export` does, in the step list, in `--step N` and in `--step N
   --diff`, and says on stderr how many it replaced, because terminal output gets pasted into issues and
   chats. `--no-redact` shows them as recorded (use it before `git apply -R` of a diff that touches a
-  secret: a diff with placeholders in it does not apply).
+  secret: a diff with placeholders in it does not apply). `show` and the step lines of `sessions --grep`
+  replace them the same way, each with its own `--no-redact`.
 - `diff N [PATH ...]` reads the same plan `rewind N` acts on, so it names exactly the files `rewind N
   --dry-run` lists (a test checks this). The `a/` side is the file now, the `b/` side is the file after the
   rewind, so `git apply` of the diff does what the rewind would do. Files the rewind would delete diff to

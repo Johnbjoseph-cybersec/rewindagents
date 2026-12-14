@@ -12,6 +12,7 @@ text `replay` shows for the step (the command, the file, or the input) or in a p
 """
 from __future__ import annotations
 
+import sys
 import time
 from pathlib import Path
 
@@ -67,8 +68,18 @@ def when(ts: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
 
 
-def lines(entries: list[dict], root: Path | None = None, width: int = 80) -> list[str]:
-    """The text `rewindagents sessions` prints for these entries."""
+def lines(entries: list[dict], root: Path | None = None, width: int = 80, redact: bool = False) -> list[str]:
+    """The text `rewindagents sessions` prints for these entries. With redact, secrets in the --grep step lines
+    are replaced as `replay` replaces them (before the line is cut, so no half token is left); see
+    lines_redacted() for the count."""
+    return lines_redacted(entries, root, width, redact)[0]
+
+
+def lines_redacted(entries: list[dict], root: Path | None = None, width: int = 80,
+                   redact: bool = True) -> tuple[list[str], int]:
+    """(lines(), how many secret values were replaced in them)."""
+    from . import redact as _redact
+    found = 0
     out: list[str] = []
     for e in entries:
         tail = "  (latest)" if e["latest"] else ""
@@ -80,8 +91,13 @@ def lines(entries: list[dict], root: Path | None = None, width: int = 80) -> lis
             more = len(e["files"]) - SHOW_FILES
             out.append(f"    files: {names}{f' (+{more} more)' if more > 0 else ''}")
         for s in e["hits"]:
-            out.append(f"    {s['step']:>5}  {s['tool']:<12}  {rewind.summary(s, width=width, root=root)}")
-    return out
+            line = rewind.summary(s, width=sys.maxsize, root=root)
+            if redact:
+                line, k = _redact.text(line)
+                found += k
+            line = line if len(line) <= width else line[:width - 3] + "..."
+            out.append(f"    {s['step']:>5}  {s['tool']:<12}  {line}")
+    return out, found
 
 
 class SessionError(Exception):

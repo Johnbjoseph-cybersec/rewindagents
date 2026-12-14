@@ -60,5 +60,44 @@ class TestReplayRedacts(unittest.TestCase):
         self.assertIn(GH, out)
 
 
+class TestShowAndSessionsGrepRedact(unittest.TestCase):
+    """`show` and the step lines of `sessions --grep` are terminal output too: same default as replay."""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.old = os.getcwd()
+        os.chdir(self.tmp.name)
+        secret_session(self.tmp.name)
+
+    def tearDown(self):
+        os.chdir(self.old)
+        self.tmp.cleanup()
+
+    def test_show_hides_every_secret_and_says_so(self):
+        code, out, err = cli("show")
+        self.assertEqual(code, 0)
+        for secret in (OAI, GH, BEARER, ANT):
+            self.assertNotIn(secret, out)
+        self.assertIn("[redacted", out)
+        self.assertIn("--no-redact shows them", err)
+
+    def test_show_no_redact_prints_them_as_recorded(self):
+        code, out, err = cli("show", "--no-redact")
+        self.assertEqual(code, 0)
+        for secret in (OAI, GH, BEARER, ANT):
+            self.assertIn(secret, out)
+        self.assertNotIn("--no-redact shows them", err)
+
+    def test_sessions_grep_hides_the_secret_in_the_step_line(self):
+        code, out, err = cli("sessions", "--grep", "bearer")
+        self.assertEqual(code, 0)
+        self.assertIn("curl", out)
+        self.assertNotIn(BEARER[:20], out)          # not even the start of it before the line is cut
+        self.assertIn("[redacted", out)
+        self.assertIn("--no-redact shows them", err)
+        code, out, _ = cli("sessions", "--grep", "bearer", "--no-redact")
+        self.assertIn(BEARER[:20], out)
+
+
 if __name__ == "__main__":
     unittest.main()
