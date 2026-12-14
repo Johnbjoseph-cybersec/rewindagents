@@ -44,6 +44,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   required-check names) are unchanged. Tests: `tests/test_ci.py`.
 
 ### Fixed
+- `install` (unlike `init`) left the config file it created visible to git (`?? .claude/`), so the hook, which
+  names this machine's Python, was easy to commit. Like `init`, it now lists a file it creates in this clone's
+  `.git/info/exclude` and says so, and records it so `init --undo` may delete it later. A file git tracks is left
+  as it is. Tests: `tests/test_usable.py`.
 - `history FILE` and `blame FILE` read only the newest session. Each agent chat is a new session, so after a
   chat that only ran a command `history app.py` said the agent never touched a file it had changed twice, and
   `blame app.py:1` said no recorded step changed it. Without `--session` they now walk every session in log

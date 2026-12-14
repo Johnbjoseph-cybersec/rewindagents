@@ -603,6 +603,43 @@ class TestInstallHelpNamesEveryAgent(unittest.TestCase):
                         self.assertIn(ag.prefer, p.stdout)
 
 
+class TestInstallKeepsItsFileOutOfGit(unittest.TestCase):
+    """Backlog 28: `install` (unlike `init`) left the config it created visible to git (`?? .claude/`), so the hook
+    naming this machine's Python got committed."""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve() / "proj"
+        self.root.mkdir()
+        git_repo(self.root)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_install_in_a_fresh_repo_leaves_git_status_clean_and_init_undo_removes_it(self):
+        with Here(self.root):
+            code, out, _ = cli("install")
+            self.assertEqual(code, 0, out)
+            self.assertIn("Kept out of git (.git/info/exclude, this clone only): .claude/settings.json", out)
+            self.assertEqual(git(self.root, "status", "--porcelain"), "")
+            code, out, _ = cli("init", "--undo", "--agent", "claude")
+            self.assertEqual(code, 0, out)
+        self.assertFalse((self.root / ".claude").exists(), out)
+        self.assertNotIn("rewindagents", (self.root / ".git/info/exclude").read_text())
+
+    def test_a_tracked_config_is_not_excluded(self):
+        f = self.root / ".claude/settings.json"
+        f.parent.mkdir()
+        f.write_text("{}\n")
+        git(self.root, "add", ".claude/settings.json")
+        git(self.root, "commit", "-q", "-m", "settings")
+        with Here(self.root):
+            code, out, _ = cli("install")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Kept out of git", out)
+        self.assertNotIn("settings.json", (self.root / ".git/info/exclude").read_text())
+
+
 class TestInitGlobalWithNoHomeDirectory(unittest.TestCase):
     """SW4 regression: --global when Path.home() cannot tell (no HOME/USERPROFILE, seen on windows-latest
     CI) must report a clean skip, not crash. status() already caught the RuntimeError and skipped each

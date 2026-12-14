@@ -207,6 +207,24 @@ def _in_exclude_block(root: Path, f: Path) -> bool:
         return False
 
 
+def keep_out_of_git(root: Path, files: list[Path]) -> list[Path]:
+    """set_excluded(root, add=files), then the files that are now in our block of .git/info/exclude (not those
+    git tracks or already ignores, nor any outside the repository)."""
+    now = set(set_excluded(root, add=files))
+    found = _exclude_file(root) if now else None
+    if not found:
+        return []
+    top = found[0]
+    kept = []
+    for f in files:
+        try:
+            if "/" + Path(f).resolve().relative_to(top).as_posix() in now:
+                kept.append(f)
+        except ValueError:
+            pass
+    return kept
+
+
 def _tracked(path: Path) -> bool:
     return _git(path.parent, "ls-files", "--error-unmatch", path.name) is not None
 
