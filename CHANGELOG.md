@@ -39,6 +39,11 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   while the hook had stopped guarding. Every `mark`/`marks`/`unmark`/`rewind-to` and `guard`/`unguard`/`guard
   --check` now refuses with exit 1, names the file and changes nothing; `status` prints a WARNING line and exits
   1. The hook still never fails a tool call on it. Tests: `tests/test_marks.py`, `tests/test_guard.py`.
+- `undo -n`, `redo -n` and `rewind-to NAME -n` told you to run the bare command "without --dry-run",
+  dropping N, `--all`, `--only`, `--session`, `--force` and the mark name: `undo 3 -n` pointed at `undo`, which
+  takes back one change, and `rewind-to NAME -n` at `rewind-to`, which does not parse. The hint now repeats every
+  argument (shell-quoted, with `--log` when you gave one), so running it does what the preview showed.
+  Tests: `tests/test_undo.py`, `tests/test_marks.py`.
 - After an editable install (`pip install -e .`) the next-step hints in `summary`, `revert`, `rewind`, `status`
   and `init` said `python3 -m rewindagents ...`, as if running from a bare clone. Run from a venv that is not
   activated, that command fails with "No module named rewindagents", including the "undo it with" line after a
