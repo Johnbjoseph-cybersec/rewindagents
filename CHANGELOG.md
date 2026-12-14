@@ -41,6 +41,11 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   required-check names) are unchanged. Tests: `tests/test_ci.py`.
 
 ### Fixed
+- `uninstall` said "not installed in .claude/settings.json; left unchanged", exit 0, when the file held a
+  rewindagents hook from another Python (a deleted venv, a clone), which `status` reports as another rewindagents
+  hook. It now names that hook, exits 1, and gives the command that removes any rewindagents hook from the file
+  (`init --undo --agent NAME`, with `--global` for the user config; for any other file, to delete the entry).
+  Tests: `tests/test_uninstall.py`.
 - `guard` (or `mark`) run before the first recorded step created `.rewindagents/` without the `*` .gitignore
   the hook writes, so `git status` showed `?? .rewindagents/guard.json` and it could be committed. Both now
   create the store with that .gitignore. Tests: `tests/test_guard.py`.
