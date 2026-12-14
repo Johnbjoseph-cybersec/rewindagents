@@ -307,10 +307,14 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
         if kind:
             print(f"rewindagents: not installed: {hook.ephemeral_message(kind)}", file=sys.stderr)
             return 2
-        dead = hook.replace_stale(target, agent=a.agent)
-        # Pass the already-computed command: hook.install() only calls the unguarded hook.ephemeral()
-        # itself when `command` is omitted, and the `kind` check above already covers that for this run.
-        changed = hook.install(target, command=hook.hook_command(a.agent), agent=a.agent)
+        try:
+            dead = hook.replace_stale(target, agent=a.agent)
+            # Pass the already-computed command: hook.install() only calls the unguarded hook.ephemeral()
+            # itself when `command` is omitted, and the `kind` check above already covers that for this run.
+            changed = hook.install(target, command=hook.hook_command(a.agent), agent=a.agent)
+        except ValueError as e:   # bad JSON or a wrong shape (agents._load); the file is not written
+            print(f"rewindagents: not installed: {e}; fix the file or move it aside", file=sys.stderr)
+            return 1
         print(f"{'installed in' if changed else 'already installed in'} {target}")
         for _, why in dead:
             print(f"  replaced a stale rewindagents hook: {why}")
@@ -326,7 +330,11 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
         return max(code, _damaged_side_files(a.log))
     if a.cmd == "uninstall":
         target = a.settings or agents.config_path(agents.AGENTS[a.agent])
-        changed = hook.uninstall(target, agent=a.agent)
+        try:
+            changed = hook.uninstall(target, agent=a.agent)
+        except ValueError as e:
+            print(f"rewindagents: nothing removed: {e}; fix the file or move it aside", file=sys.stderr)
+            return 1
         print(f"removed from {target}" if changed else f"not installed in {target}; left unchanged")
         return 0
     if a.cmd == "init":
