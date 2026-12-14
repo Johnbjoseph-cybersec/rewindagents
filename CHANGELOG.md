@@ -44,6 +44,9 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - Test suite: `test_undo_hint_names_the_command_that_exists` failed when the suite ran from an editable install
   (`pip install -e .`): it pinned `hook.installed` but not `hook.editable`, and either one makes the hint say
   `rewindagents`. It now pins both.
+- Test suite: `test_slow_regex_shapes_stay_fast` failed on a loaded machine (1.42 s against a 1.0 s wall-clock
+  limit). It now records what each pattern is given and checks exactly that the secret patterns see only the last
+  256 characters of a clipped value, with a wall-clock backstop measured against one pass over the same text.
 
 ## [1.2.0] - 2026-11-18
 
