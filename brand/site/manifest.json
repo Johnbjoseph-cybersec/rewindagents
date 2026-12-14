@@ -291,8 +291,9 @@
   ],
   "rescue_says": [
    "Three commands, in the order you need them.",
-   "`rewind` and `revert` refuse, change nothing and exit 1 when they would overwrite a change made after the agent's step (your own edit, for example); the message names the file and the command that shows what would be lost.",
-   "Every rewind is itself a step, so it can be undone, and it prints the command that undoes it."
+   "`rewind` refuses, changes nothing and exits 1 when it would overwrite a change made after the agent's step (your own edit, for example); the message names the file and the command that shows what would be lost.",
+   "`revert` keeps later changes: it takes out step K's lines and leaves edits to other lines as they are, and it refuses (changes nothing, exit 1) only when a later change touched the same lines as step K or the lines right next to them.",
+   "Each rewind and each revert is itself a step and prints the command that undoes it (`rewind` to the step before it); `redo` reverses an `undo` or a `rewind`, not a `revert`."
   ],
   "result_chars": 4000,
   "runs": {

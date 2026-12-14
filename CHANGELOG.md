@@ -105,6 +105,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `rewind-to NAME` and `unmark NAME` with a name that matches no mark exit 1 (was 2), like every other name that
   matches nothing. An invalid `mark` name still exits 2. Tests: `tests/test_exit_codes.py`, `tests/test_marks.py`,
   `tests/test_gc.py`.
+- README "After a bad run" said `rewind` and `revert` both refuse when they would overwrite a later change.
+  `revert` merges: it keeps later edits to other lines and refuses only when a later change touched the same or
+  adjacent lines. The paragraph now says so, and that `redo` reverses an `undo` or a `rewind`, not a `revert`; the
+  docs page quotes the new sentences. Tests: `tests/test_readme_safety.py`.
 - `rewind-to MARK` rewound only the session the mark was made in. Each new agent chat is a new session, so after
   "mark, then let the agent work" in a new chat it said "nothing to put back -- the files already match" and
   left every change. It now takes back every step recorded after the mark in any session (marks keep the log

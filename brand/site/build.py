@@ -148,8 +148,8 @@ INIT_SENTENCES = ("`init` looks for the agents it supports", "It prints the plan
 MORE_AGENTS = "Gemini CLI, Copilot CLI, Droid and Qwen Code hooks"
 # The three commands after a bad run, under "After a bad run" on the docs page, with the README's words.
 RESCUE = "After a bad run"
-RESCUE_SENTENCES = ("Three commands, in the order you need them", "`rewind` and `revert` refuse, change nothing",
-                    "Every rewind is itself a step")
+RESCUE_SENTENCES = ("Three commands, in the order you need them", "`rewind` refuses, changes nothing",
+                    "`revert` keeps later changes", "Each rewind and each revert is itself a step")
 # The README's words for fork and compare, on the landing page and under "Fork and compare" on the docs page.
 FORK_SENTENCES = ("A recorded step is a starting point", "`rewindagents fork 12 --name try2` makes",
                   "In a git repository it is a", "Run any agent there")
