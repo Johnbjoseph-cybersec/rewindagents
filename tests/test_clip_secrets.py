@@ -167,11 +167,44 @@ class CutHead(unittest.TestCase):
         self.assertEqual(out["head"], "z " * 500 + "[redacted private key]")
 
     def test_slow_regex_shapes_stay_fast(self):
-        # the secret-value pattern is quadratic on a long run of name characters; only the tail is searched
+        # The secret-value pattern is quadratic on a long run of name characters. cut_start tries every pattern
+        # with 18 fillers, so it must hand them only the head's last _TAIL characters (a PEM block excepted: its
+        # pattern is linear and may begin anywhere). Checked exactly by recording what each pattern is given,
+        # not with a wall clock, which fails on a loaded machine (1.42 s against a 1.0 s limit at load ~75).
+        from unittest.mock import patch
         import time
+
+        class Recorder:
+            def __init__(self, kind, pat):
+                self.kind, self.pat = kind, pat
+
+            def finditer(self, s, *a):
+                given.append((self.kind, len(s)))
+                return self.pat.finditer(s, *a)
+
+            def __getattr__(self, name):
+                return getattr(self.pat, name)
+
+        c = self.clip("a.b-c_" * 1000)
+        self.assertEqual(len(c["head"]), hook.MAX_RESULT_CHARS)
+        given: list[tuple[str, int]] = []
+        with patch.object(redact, "_PATTERNS", [(k, Recorder(k, p), g) for k, p, g in redact._PATTERNS]):
+            redact.value(c)
+        longest_filler = max(len(f) for f in redact._FILLERS)
+        tail_calls = [n for kind, n in given if kind != "private key"]
+        self.assertEqual(len(tail_calls), (len(redact._PATTERNS) - 1) * len(redact._FILLERS))
+        # A fixed bound, not redact._TAIL: raising _TAIL towards the head's length is the regression this catches.
+        self.assertLessEqual(max(tail_calls), 256 + longest_filler)
+
+        # Backstop against some other quadratic path: the whole value costs about one text() pass over the head
+        # (which it must make anyway). Measured against that in the same test, so machine load cancels out;
+        # searching the whole head in cut_start costs about 25 such passes.
         t = time.perf_counter()
-        redact.value(self.clip("a.b-c_" * 1000))
-        self.assertLess(time.perf_counter() - t, 1.0)
+        redact.text(c["head"])
+        one_pass = time.perf_counter() - t
+        t = time.perf_counter()
+        redact.value(c)
+        self.assertLess(time.perf_counter() - t, 10 * one_pass + 0.05)
 
     def test_a_string_that_is_not_a_clip_is_not_judged_cut(self):
         out, n = redact.value({"note": "a " * 10 + "sk-" + "ant-api03-" + "Zz9Zz9"})
