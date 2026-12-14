@@ -3,6 +3,7 @@ every one fails on the code before these fixes (the flag, command or behaviour d
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import unittest
@@ -547,6 +548,45 @@ class TestInitUndoKeepsFilesItDidNotCreate(unittest.TestCase):
         self.assertEqual(g.read_bytes(), self.empty)
 
 
+class TestInitInARepoSubdirectory(unittest.TestCase):
+    """Backlog 37: init in repo/pkg/inner installed the hook there without a word, while an agent started at the
+    repository's top level reads the top's config and so records nothing."""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        t = Path(self.tmp.name).resolve()
+        self.repo, self.home = t / "repo", t / "home"
+        self.inner = self.repo / "pkg" / "inner"
+        self.inner.mkdir(parents=True)
+        self.home.mkdir()
+        git_repo(self.repo)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_init(self, root, **kw):
+        out = io.StringIO()
+        code = init.main(root=root, home=self.home, path="", out=out, only=["claude"], **kw)
+        return code, out.getvalue()
+
+    def test_init_below_the_top_names_the_top_and_still_installs_where_asked(self):
+        code, out = self.run_init(self.inner, yes=True)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"subdirectory of the git repository {self.repo}", out)
+        self.assertIn(f"cd {self.repo if os.name == 'nt' else shlex.quote(str(self.repo))} && ", out)
+        self.assertTrue((self.inner / ".claude/settings.json").is_file())      # no behaviour change
+        self.assertFalse((self.repo / ".claude").exists())
+
+    def test_the_note_is_in_the_dry_run_too(self):
+        code, out = self.run_init(self.inner)
+        self.assertEqual(code, 0, out)
+        self.assertIn("subdirectory of the git repository", out)
+        self.assertFalse((self.inner / ".claude").exists())
+
+    def test_no_note_at_the_top(self):
+        code, out = self.run_init(self.repo, yes=True)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("subdirectory", out)
 class TestInstallHelpNamesEveryAgent(unittest.TestCase):
     """Backlog 27: install --help / uninstall --help named the config file of 3 agents out of 7."""
 

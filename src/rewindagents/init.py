@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -631,6 +632,15 @@ def main(yes: bool = False, global_: bool = False, root: Path | None = None, hom
         found = [dict(f, found=f["found"] or ["--agent"]) for f in found if f["agent"] in only]
     print(f"rewindagents init: {'your user config (every project)' if global_ else 'project ' + str(root)}",
           file=out)
+    top = None if global_ else _git(root, "rev-parse", "--show-toplevel")
+    if top and Path(top).resolve() != root:
+        top = str(Path(top))   # git prints C:/... on Windows; show the form the user's shell uses
+        cd = f'"{top}"' if _WINDOWS and " " in top else top if _WINDOWS else shlex.quote(top)
+        # Agents read project hooks from the directory they start in (Claude Code: <project>/.claude/), which is
+        # usually the repository's top level: a hook installed only down here would record nothing from there.
+        print(f"Note: this is a subdirectory of the git repository {top}. An agent started at the top reads "
+              f"its hooks there, not here. To set up the whole repository: cd {cd} && {run} init",
+              file=out)
     todo, rows, errors = [], [], 0
     for f in found:
         name = f["agent"]
