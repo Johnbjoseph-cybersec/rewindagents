@@ -293,9 +293,6 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
     if a.cmd == "mcp":
         from . import mcp as mcp_server            # imported lazily: most invocations never need it
         return mcp_server.serve()
-    if a.cmd == "ui":
-        from . import ui
-        return ui.run(a.log, a.session, a.port, open_browser=not a.no_open)
     if a.cmd == "hook":
         return hook.run(agent=a.agent)
     if a.cmd == "install":
@@ -346,7 +343,7 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
     # Commands that read the log. `marks`, `unmark` and `guard` (list / add / remove) work before the first
     # session; `guard --check` reads the log.
     if (a.cmd in ("verify", "show", "replay", "rewind", "revert", "branch", "export", "sessions", "bundle", "gc", "diff",
-                  "fork", "summary", "undo", "redo", "mark", "rewind-to", "history", "blame")
+                  "fork", "summary", "undo", "redo", "mark", "rewind-to", "history", "blame", "ui")
             or (a.cmd == "guard" and a.check)) \
             and not Path(a.log).exists():
         print(f"rewindagents: no log at {a.log}" + ("" if explicit_log else ", here or in a parent directory"),
@@ -355,6 +352,9 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
             print(f"Nothing has been recorded for this project yet. Add the hook with `{invocation()} init`, run "
                   f"your agent, then try again; `{invocation()} status` checks the hook.", file=sys.stderr)
         return 2
+    if a.cmd == "ui":
+        from . import ui
+        return ui.run(a.log, a.session, a.port, open_browser=not a.no_open)
     if a.cmd == "fork":
         try:
             d = runs.fork(a.log, a.step, a.name, a.session, a.dir)

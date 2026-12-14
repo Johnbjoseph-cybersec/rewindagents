@@ -322,20 +322,22 @@ class TestBind(unittest.TestCase):
 
     def test_cli_registers_ui_and_rejects_a_bad_port_without_serving(self):
         with TemporaryDirectory() as d:
-            code, out, err = cli("--log", str(Path(d, "log.jsonl")), "ui", "--no-open", "--port", "70000")
+            log_path = wrecked(Path(d)).log                 # a log to serve: with none, ui exits 2 before the port
+            code, out, err = cli("--log", str(log_path), "ui", "--no-open", "--port", "70000")
             self.assertEqual(code, 2)
             self.assertIn("port", err)
 
     def test_cli_ui_serves_then_stops_on_ctrl_c(self):
         with TemporaryDirectory() as d:
+            log_path = str(wrecked(Path(d)).log)
             opened = []
             with mock.patch.object(ui.UIServer, "serve_forever", side_effect=KeyboardInterrupt), \
                     mock.patch.object(ui.webbrowser, "open", side_effect=opened.append):
-                code, out, _ = cli("--log", str(Path(d, "log.jsonl")), "ui", "--no-open")
+                code, out, _ = cli("--log", log_path, "ui", "--no-open")
                 self.assertEqual((code, opened), (0, []))
                 self.assertIn("http://127.0.0.1:", out)
                 self.assertIn("stopped", out)
-                code, out, _ = cli("--log", str(Path(d, "log.jsonl")), "ui")
+                code, out, _ = cli("--log", log_path, "ui")
                 self.assertEqual(len(opened), 1)
                 self.assertTrue(opened[0].startswith("http://127.0.0.1:") and "?t=" in opened[0])
 
@@ -479,6 +481,27 @@ class TestActions(UICase):
         self.assertTrue((self.d / "junk.py").exists())          # the other file stays
         self.assertEqual(log.read(self.a.log)[-1]["args"]["only"], ["app.py"])
         self.assertTrue(self.s.json("/api/sessions")[1]["can_only"])
+
+
+class TestNoLogYet(unittest.TestCase):
+    """`ui --no-open` with nothing recorded printed a link and served an empty timeline; `replay` in the same
+    directory exits 2 and says to add the hook with `init`."""
+
+    def test_exits_2_with_the_init_guidance_and_binds_no_port(self):
+        import os
+        with TemporaryDirectory() as d:
+            old = os.getcwd()
+            os.chdir(d)
+            try:
+                with mock.patch.object(ui, "make_server", side_effect=AssertionError("bound a port")):
+                    code, out, err = cli("ui", "--no-open")
+            finally:
+                os.chdir(old)
+            self.assertEqual(code, 2, err)
+            self.assertIn("no log at", err)
+            self.assertIn("init`", err)
+            self.assertEqual(out, "")
+            self.assertFalse(Path(d, ".rewindagents").exists())
 
 
 if __name__ == "__main__":
