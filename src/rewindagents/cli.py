@@ -333,8 +333,11 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
         return setup.main(yes=a.yes, global_=a.global_, only=a.agent)
     if a.cmd == "compare":
         return _compare(a)
-    if a.cmd in ("verify", "show", "replay", "rewind", "revert", "branch", "export", "sessions", "bundle", "gc", "diff", "fork",
-                 "summary") \
+    # Commands that read the log. `marks`, `unmark` and `guard` (list / add / remove) work before the first
+    # session; `guard --check` reads the log.
+    if (a.cmd in ("verify", "show", "replay", "rewind", "revert", "branch", "export", "sessions", "bundle", "gc", "diff",
+                  "fork", "summary", "undo", "redo", "mark", "rewind-to", "history", "blame")
+            or (a.cmd == "guard" and a.check)) \
             and not Path(a.log).exists():
         print(f"rewindagents: no log at {a.log}" + ("" if explicit_log else ", here or in a parent directory"),
               file=sys.stderr)

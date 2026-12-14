@@ -110,6 +110,11 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - Test suite: `test_slow_regex_shapes_stay_fast` failed on a loaded machine (1.42 s against a 1.0 s wall-clock
   limit). It now records what each pattern is given and checks exactly that the secret patterns see only the last
   256 characters of a clipped value, with a wall-clock backstop measured against one pass over the same text.
+- With no log yet, `undo`, `redo`, `mark`, `history` and `blame` printed `No such file or directory:
+  .rewindagents/log.jsonl` and exited 1, `rewind-to NAME` said the mark did not exist, and `guard --check` exited
+  0. They now exit 2 with the same guidance as `rewind` and `replay` (add the hook with `rewindagents init`), as
+  the README exit codes say. `marks`, `unmark` and `guard` without `--check` still work before the first session.
+  Tests: `tests/test_exit_codes.py`.
 
 ## [1.2.0] - 2026-11-18
 
