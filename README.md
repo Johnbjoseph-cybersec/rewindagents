@@ -36,7 +36,7 @@ file.
 `--yes` skips the question. `--global` writes each agent's user config instead, so every project is
 recorded. Without `--yes` and without a terminal to ask on, it only prints the plan.
 `--agent claude` sets up only that agent (repeat it for more). In a git repository the config files `init`
-creates are listed in `.git/info/exclude`, this clone's own ignore list, because they name this machine's
+and `install` create are listed in `.git/info/exclude`, this clone's own ignore list, because they name this machine's
 Python and would not run on a teammate's; a file git already tracks is changed and named instead.
 `rewindagents init --undo` takes it all out again and keeps what was recorded.
 

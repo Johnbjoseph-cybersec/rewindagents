@@ -330,6 +330,7 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
         if kind:
             print(f"rewindagents: not installed: {hook.ephemeral_message(kind)}", file=sys.stderr)
             return 2
+        existed = Path(target).exists()
         try:
             dead = hook.replace_stale(target, agent=a.agent)
             # Pass the already-computed command: hook.install() only calls the unguarded hook.ephemeral()
@@ -341,6 +342,14 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
         print(f"{'installed in' if changed else 'already installed in'} {target}")
         for _, why in dead:
             print(f"  replaced a stale rewindagents hook: {why}")
+        if changed and not existed:
+            # As init does: a file we created names this machine's Python, so keep it out of the user's commits
+            # (this clone's .git/info/exclude, never .gitignore), and record it so `init --undo` may delete it.
+            cwd = Path.cwd().resolve()
+            setup.remember_created(cwd, [Path(target)])
+            if setup.keep_out_of_git(cwd, [Path(target)]):
+                print(f"Kept out of git (.git/info/exclude, this clone only): {target}. It names this machine's "
+                      f"Python; teammates run `{invocation()} init` themselves.")
         return 0
     if a.cmd == "status":
         here = Path(".rewindagents/log.jsonl")
