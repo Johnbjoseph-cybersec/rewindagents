@@ -41,6 +41,9 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   required-check names) are unchanged. Tests: `tests/test_ci.py`.
 
 ### Fixed
+- `init` run in a subdirectory of a git repository installed the hook in that subdirectory without a word, while
+  an agent started at the repository's top level reads its hooks there and so recorded nothing. `init` now prints
+  a note naming the top level and `cd <top> && rewindagents init`; it still installs where it was run.
 - `verify --head` took any string, so a truncated or mistyped hash (`verify --head abc`) reported `TAMPERED`,
   exit 1, blaming the log for a wrong argument. `--head` now needs the full 64-character hash `head` prints
   (either case); anything else exits 2 with that message and checks nothing, as the exit-code contract says for
