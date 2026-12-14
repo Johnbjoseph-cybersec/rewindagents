@@ -126,6 +126,28 @@ class StatusLogTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("chain intact", self.log_line(out))
 
+    def test_an_unreadable_config_gets_its_own_fix_not_the_stale_one(self):
+        """Backlog 16: broken JSON was counted as stale, and the stale fix (init --yes) refuses that file."""
+        f = self.root / ".claude/settings.json"
+        f.parent.mkdir()
+        f.write_text("{bad")
+        code, out = self.run_status()
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"claude\s+error\s+\.claude/settings\.json  \(cannot read it: ")
+        self.assertNotIn("stale", out.lower())
+        self.assertIn(".claude/settings.json cannot be read: fix its JSON", out)
+        self.assertIn("or move it aside", out)
+
+    def test_an_unreadable_config_next_to_a_stale_one_gets_both_fixes(self):
+        (self.root / ".claude").mkdir()
+        (self.root / ".claude/settings.json").write_text("{bad")
+        gone = self.root / "deleted-venv" / "bin" / "python"
+        hook.install(self.root / ".codex/hooks.json", command=f"{gone} -m rewindagents hook", agent="codex")
+        code, out = self.run_status()
+        self.assertEqual(code, 1, out)
+        self.assertIn("cannot be read", out)
+        self.assertIn("A stale hook records nothing", out)
+
     def test_log_path_option_is_honoured_and_named_in_the_fix(self):
         other = self.root / "elsewhere.jsonl"
         log.Recorder(other).record("s1", "Read", {})
