@@ -55,9 +55,18 @@ def load(root: Path, strict: bool = False) -> list[str]:
     return [p for p in json.loads(f.read_text()) if isinstance(p, str)]
 
 
+def ensure_store(store: Path) -> None:
+    """Create .rewindagents/ with the `*` .gitignore the hook writes, so a guard or mark made before the first
+    recorded step does not leave the store showing in `git status` (and committable)."""
+    store.mkdir(parents=True, exist_ok=True)
+    ignore = store / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
+
+
 def _save(root: Path, patterns: list[str]) -> None:
     f = _file(root)
-    f.parent.mkdir(parents=True, exist_ok=True)
+    ensure_store(f.parent)
     tmp = f.with_name(f".{f.name}.tmp")
     tmp.write_text(json.dumps(patterns, indent=2))
     os.replace(tmp, f)
