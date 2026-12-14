@@ -5,6 +5,8 @@ change to that file."""
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -245,6 +247,20 @@ class TestGuardBeforeTheFirstSession(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("project:", out)
         self.assertTrue((self.root / ".rewindagents" / "guard.json").is_file())
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class TestGuardStoreStaysOutOfGit(unittest.TestCase):
+    def test_guard_before_the_first_session_leaves_git_status_clean(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            code, _, _ = cli("--log", str(root / ".rewindagents" / "log.jsonl"), "guard", ".env")
+            self.assertEqual(code, 0)
+            self.assertTrue((root / ".rewindagents" / "guard.json").is_file())
+            st = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "-uall"],
+                                capture_output=True, text=True, check=True).stdout
+            self.assertEqual(st, "")                         # was: ?? .rewindagents/guard.json
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ import re
 import time
 from pathlib import Path
 
-from . import log, rewind
+from . import guard, log, rewind
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*$")      # a label, not a path or a number
 
@@ -67,7 +67,7 @@ def load(log_path: str | Path, strict: bool = False) -> dict:
 
 def _save(log_path: str | Path, data: dict) -> None:
     f = _store(log_path)
-    f.parent.mkdir(parents=True, exist_ok=True)
+    guard.ensure_store(f.parent)
     tmp = f.with_name(f".{f.name}.tmp")
     tmp.write_text(json.dumps(data, indent=2, sort_keys=True))
     os.replace(tmp, f)

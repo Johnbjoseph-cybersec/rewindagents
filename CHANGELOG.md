@@ -41,6 +41,9 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   required-check names) are unchanged. Tests: `tests/test_ci.py`.
 
 ### Fixed
+- `guard` (or `mark`) run before the first recorded step created `.rewindagents/` without the `*` .gitignore
+  the hook writes, so `git status` showed `?? .rewindagents/guard.json` and it could be committed. Both now
+  create the store with that .gitignore. Tests: `tests/test_guard.py`.
 - `install` and `uninstall` crashed with a Python traceback on an agent config of the wrong shape (`{"hooks": []}`,
   bad JSON, an event entry that is a string). They now print one line naming the file and the part that is wrong,
   say to fix the file or move it aside, exit 1, and leave the file as it was. Tests: `tests/test_uninstall.py`.
