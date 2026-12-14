@@ -58,6 +58,25 @@ class TestCountsAgreeWithTheirNoun(unittest.TestCase):
             out = cli(*L, "sessions")[1]
             self.assertIn("  2 steps  1 file", out)
 
+
+class TestShortDryRun(unittest.TestCase):
+    """`undo -n` worked and its preview says "without --dry-run (or -n)", but `rewind 0 -n`, `revert 1 -n` and
+    `gc -n` were "unrecognized arguments: -n", exit 2."""
+
+    def test_n_is_dry_run_in_rewind_revert_and_gc(self):
+        with TemporaryDirectory() as d:
+            a = Agent(d)
+            a.write("app.py", "v1")
+            a.write("app.py", "v2")
+            before = a.log.read_bytes()
+            L = ("--log", str(a.log))
+            for cmd in (("rewind", "0"), ("revert", "2"), ("gc",)):
+                long_ = cli(*L, *cmd, "--dry-run")
+                short = cli(*L, *cmd, "-n")
+                self.assertEqual(short, long_, cmd)
+                self.assertEqual(Path(d, "app.py").read_text(), "v2", cmd)
+            self.assertEqual(a.log.read_bytes(), before)
+
 class TestReplayStep(unittest.TestCase):
     """F3: `replay 2` failed with "unrecognized arguments: 2" while diff/rewind/revert take N positionally."""
 
