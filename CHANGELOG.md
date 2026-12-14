@@ -117,6 +117,8 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   them. `history DIR` / `blame DIR` list the files under the directory that the session changed. `blame` no longer
   suggests `history FILE`, which had nothing to show either. Tests: `tests/test_history.py`,
   `tests/test_blame.py`.
+- `ui` with nothing recorded printed a link and served an empty timeline; it now exits 2 with the same guidance as
+  `replay` (add the hook with `rewindagents init`), without opening a port. Tests: `tests/test_ui.py`.
 - `rewind-to MARK` rewound only the session the mark was made in. Each new agent chat is a new session, so after
   "mark, then let the agent work" in a new chat it said "nothing to put back -- the files already match" and
   left every change. It now takes back every step recorded after the mark in any session (marks keep the log
