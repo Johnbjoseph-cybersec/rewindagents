@@ -167,6 +167,42 @@ class TestGuardHook(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("guard.json", out)
 
+    def test_an_absolute_pattern_is_stored_root_relative_and_matches(self):
+        L = ("--log", str(self.pr.log))
+        cli(*L, "unguard", ".env")
+        code, out, _ = cli(*L, "guard", str(self.pr.d / ".env"))
+        self.assertEqual(code, 0)
+        self.assertIn("guarding 2 patterns: secrets/, .env", out)
+        self.pr.bash("echo x > .env", lambda d: (d / ".env").write_text("x\n"))
+        code, out, _ = cli(*L, "guard", "--check")
+        self.assertEqual(code, 1)
+        self.assertIn(".env", out)
+        code, out, _ = cli(*L, "unguard", str(self.pr.d / ".env"))
+        self.assertEqual((code, out.strip()), (0, "no longer guarding .env"))
+
+    def test_a_dotdot_pattern_is_taken_from_the_current_directory(self):
+        (self.pr.d / "sub").mkdir()
+        cwd = os.getcwd()
+        os.chdir(self.pr.d / "sub")
+        try:
+            code, out, _ = cli("--log", str(self.pr.log), "guard", "../keys/", "sub/../x.pem")
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(code, 0)
+        self.assertEqual(guard.load(self.pr.d), [".env", "secrets/", "keys/", "sub/x.pem"])
+
+    def test_a_pattern_outside_the_project_or_empty_is_refused(self):
+        f = self.pr.d / ".rewindagents" / "guard.json"
+        before = f.read_bytes()
+        with TemporaryDirectory() as other:
+            code, _, err = cli("--log", str(self.pr.log), "guard", "ok.txt", str(Path(other) / "passwd"))
+            self.assertEqual(code, 2)
+            self.assertIn("outside the project", err)
+        code, _, err = cli("--log", str(self.pr.log), "guard", "")
+        self.assertEqual(code, 2)
+        self.assertIn("empty", err)
+        self.assertEqual(f.read_bytes(), before)                # neither wrote anything, not even ok.txt
+
 
 class TestGuardBeforeTheFirstSession(unittest.TestCase):
     """`guard` before anything is recorded, run from a subdirectory: the guard file goes where the hook will

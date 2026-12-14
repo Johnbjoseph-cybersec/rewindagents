@@ -63,6 +63,10 @@ def _save(root: Path, patterns: list[str]) -> None:
     os.replace(tmp, f)
 
 
+class PatternError(ValueError):
+    """A pattern that could never match: empty, or a path outside the project."""
+
+
 def normalize(pattern: str) -> str:
     p = pattern.strip().replace("\\", "/")
     while p.startswith("./"):
@@ -70,23 +74,45 @@ def normalize(pattern: str) -> str:
     return p
 
 
-def add(root: Path, patterns: list[str]) -> list[str]:
+def resolve(root: Path, pattern: str, cwd: Path | None = None) -> str:
+    """`pattern` as it is stored: relative to the project root. An absolute path, or one with '..', is taken
+    from `cwd` (default: the current directory) and made root-relative (a trailing '/' kept), because the hook
+    compares root-relative paths and would never match it as typed. A glob is kept as typed. PatternError for
+    an empty pattern or a path outside the project."""
+    p = normalize(pattern)
+    if not p:
+        raise PatternError(f"'{pattern}' is empty: give a path relative to the project root, e.g. .env")
+    if any(c in p for c in "*?[") or not (os.path.isabs(pattern.strip()) or ".." in p.split("/")):
+        return p
+    full = os.path.normpath(os.path.join(cwd or os.getcwd(), pattern.strip()))
+    r = rel(root, full)
+    if r is None or r == ".":
+        raise PatternError(f"'{pattern}' is {'the project root itself' if r == '.' else 'outside the project'} "
+                           f"({root}): guard a file or directory inside it")
+    return r + ("/" if p.endswith("/") else "")
+
+
+def add(root: Path, patterns: list[str], cwd: Path | None = None) -> list[str]:
     have = load(root, strict=True)
-    for p in map(normalize, patterns):
-        if p and p not in have:
+    new = [resolve(root, p, cwd) for p in patterns]            # all or nothing: a bad one writes none
+    for p in new:
+        if p not in have:
             have.append(p)
     _save(root, have)
     return have
 
 
-def remove(root: Path, pattern: str) -> bool:
+def remove(root: Path, pattern: str, cwd: Path | None = None) -> str | None:
+    """Stop guarding `pattern`; the stored pattern removed, or None when it was not guarded."""
     have = load(root, strict=True)
-    p = normalize(pattern)
+    p = resolve(root, pattern, cwd)
+    if p not in have and normalize(pattern) in have:
+        p = normalize(pattern)                # stored as typed by an older version
     if p not in have:
-        return False
+        return None
     have.remove(p)
     _save(root, have)
-    return True
+    return p
 
 
 def rel(root: Path, path_s: str) -> str | None:

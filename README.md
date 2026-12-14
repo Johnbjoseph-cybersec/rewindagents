@@ -105,7 +105,8 @@ back every step recorded after the mark, in every session, so work done in a new
 A guard never stops the agent (the hook never blocks). The moment a tool call changes a guarded file, Claude
 Code shows you a warning with the command that puts the file back, and the agent is told the file is guarded;
 the other agents get the warning on stderr, because their hook reply is fixed by their docs. Guards are kept in
-`.rewindagents/guard.json`.
+`.rewindagents/guard.json`, relative to the project root: an absolute path, or one with `..`, is stored in that
+form, and one outside the project is refused.
 
 `blame FILE` rebuilds every version of the file the session stored and credits each line to the step that
 first held it: `before` for lines already there before the agent changed the file, `by hand` for lines that

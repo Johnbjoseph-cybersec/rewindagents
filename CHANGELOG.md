@@ -31,6 +31,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- `guard /abs/path/.env` or `guard ../.env` stored the pattern as typed, but the hook compares paths relative
+  to the project root, so it never matched and `guard --check` said nothing was changed. Such a pattern is now
+  taken from the current directory and stored root-relative; a path outside the project or an empty pattern is
+  refused with exit 2 and nothing is written. Globs are kept as typed. Tests: `tests/test_guard.py`.
 - `install`, `uninstall`, `init` and `init --undo` rewrote every non-ASCII character in the agent's config file
   as a `\uXXXX` escape (`"echo café ✓"` became `"echo caf\u00e9 \u2713"`), so a hook or description in any
   language other than English came back unreadable. They are now written as they are (the file is UTF-8).
