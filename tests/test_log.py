@@ -3,7 +3,7 @@ import json
 import multiprocessing as mp
 import sys
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -154,6 +154,24 @@ class CliTest(unittest.TestCase):
             code, out = self.run_cli("--log", lg, "verify", "--head", "f" * 64)
             self.assertEqual(code, 1)
             self.assertTrue(out.startswith("TAMPERED"))
+
+    def test_head_that_is_not_a_full_hash_is_a_usage_error(self):
+        """Backlog 26: `verify --head abc` said TAMPERED, exit 1, though only the argument was wrong."""
+        with TemporaryDirectory() as d:
+            lg = str(Path(d) / "l.jsonl")
+            _, h = self.run_cli("--log", lg, "record", "--session", "s1",
+                                stdin=json.dumps({"tool": "Bash", "args": {"command": "ls"}}))
+            h = h.strip()
+            for bad in ("abc", h[:12], h[:-1], "z" * 64, h + "0"):
+                with self.subTest(head=bad):
+                    err = io.StringIO()
+                    with redirect_stderr(err):
+                        code, out = self.run_cli("--log", lg, "verify", "--head", bad)
+                    self.assertEqual(code, 2)
+                    self.assertNotIn("TAMPERED", out)
+                    self.assertIn("64-character", err.getvalue())
+            self.assertEqual(self.run_cli("--log", lg, "verify", "--head", h.upper()),
+                             (0, "OK: 1 records, chain intact\n"))
 
     def test_missing_log_is_an_error_not_a_crash(self):
         with TemporaryDirectory() as d:
