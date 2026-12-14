@@ -31,6 +31,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- `install`, `uninstall`, `init` and `init --undo` rewrote every non-ASCII character in the agent's config file
+  as a `\uXXXX` escape (`"echo café ✓"` became `"echo caf\u00e9 \u2713"`), so a hook or description in any
+  language other than English came back unreadable. They are now written as they are (the file is UTF-8).
+  Tests: `tests/test_uninstall.py`.
 - `status` on an agent config it could not read (broken JSON) printed the stale-hook advice, "A stale hook records
   nothing. Fix: rewindagents init --yes", and `init --yes` then refused the same file. It now says the file cannot
   be read and to fix its JSON (line and column are on the line above) or move it aside before `init --yes`.

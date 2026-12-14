@@ -96,6 +96,26 @@ class TestUninstall(unittest.TestCase):
                 self.assertEqual(sum(map(len, agents.commands_in(agents.AGENTS[agent], f).values())), 0, agent)
 
 
+class TestNonAscii(unittest.TestCase):
+    """Backlog 14: install/uninstall rewrote every non-ASCII character in the user's settings as \\uXXXX."""
+
+    def test_non_ascii_text_survives_install_and_uninstall(self):
+        mine = {"description": "caf\u00e9 \u2713 \u65e5\u672c", "hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo caf\u00e9 \u2713"}]}]}}
+        for agent in ("claude", "codex", "gemini"):
+            with self.subTest(agent=agent), TemporaryDirectory() as d:
+                f = Path(d, "settings.json")
+                f.write_text(json.dumps(mine, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                self.assertTrue(hook.install(f, command="rw", agent=agent))
+                text = f.read_text(encoding="utf-8")
+                self.assertIn("echo caf\u00e9 \u2713", text)
+                self.assertIn("caf\u00e9 \u2713 \u65e5\u672c", text)
+                self.assertNotIn("\\u00e9", text)
+                self.assertTrue(hook.uninstall(f, command="rw", agent=agent))
+                self.assertEqual(f.read_text(encoding="utf-8"),
+                                 json.dumps(mine, indent=2, ensure_ascii=False) + "\n")
+
+
 class TestCli(unittest.TestCase):
     def test_uninstall_cli_per_agent_and_history_stays(self):
         with TemporaryDirectory() as d:
