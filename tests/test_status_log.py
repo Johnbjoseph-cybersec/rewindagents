@@ -126,6 +126,40 @@ class StatusLogTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("chain intact", self.log_line(out))
 
+    def test_after_a_global_init_status_in_a_project_names_the_global_file(self):
+        """Backlog 17: it said "No agent config file in this project ... run init", and following that added a
+        second, project-level hook."""
+        self.assertEqual(init.main(yes=True, global_=True, root=self.root, home=self.home, path="",
+                                   out=io.StringIO(), only=["claude"]), 0)
+        code, out = self.run_status(probe=False)
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"claude\s+ok\s+~/\.claude/settings\.json  \(global\)")
+        self.assertNotIn("No agent config file", out)
+        self.assertNotIn("init", out)
+        self.assertIn("A hook is in place but nothing is recorded yet", out)
+
+    def test_a_stale_global_hook_gets_the_global_fix(self):
+        gone = self.root / "deleted-venv" / "bin" / "python"
+        hook.install(self.home / ".claude/settings.json", command=f"{gone} -m rewindagents hook", agent="claude")
+        code, out = self.run_status(probe=False)
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"claude\s+STALE\s+~/\.claude/settings\.json  \(global; ")
+        self.assertIn("init --yes --global", out)
+
+    def test_a_global_config_without_our_hook_still_gets_the_init_advice(self):
+        f = self.home / ".claude/settings.json"
+        f.parent.mkdir()
+        f.write_text('{"model": "x"}')
+        code, out = self.run_status(probe=False)
+        self.assertNotIn("~/.claude", out)
+        self.assertIn("No agent config file in this project. To add the hook:", out)
+
+    def test_a_project_config_hides_the_global_ones(self):
+        hook.install(self.home / ".claude/settings.json", agent="claude")
+        hook.install(self.root / ".codex/hooks.json", agent="codex")
+        code, out = self.run_status(probe=False)
+        self.assertRegex(out, r"codex\s+ok\s+\.codex/hooks\.json")
+        self.assertNotIn("~/.claude", out)
     def test_an_unreadable_config_gets_its_own_fix_not_the_stale_one(self):
         """Backlog 16: broken JSON was counted as stale, and the stale fix (init --yes) refuses that file."""
         f = self.root / ".claude/settings.json"
