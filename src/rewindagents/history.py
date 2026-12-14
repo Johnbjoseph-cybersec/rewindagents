@@ -24,12 +24,17 @@ def file_history(log_path, path, session: str | None = None) -> tuple[list[dict]
         after = next((e for e in s.get("after") or [] if same(e.get("path"))), None)
         if cp is None and after is None:
             continue
-        if cp is not None and cp.get("skipped"):
-            change = "changed (too big to checkpoint)"
-        elif cp is not None and cp.get("sha256") is None and (after is None or after.get("after") is not None):
-            change = "created"
-        elif after is not None and after.get("after") is None:
+        # An entry for a file over the size limit has "skipped" and no hash: before, sha256 is None (as for an
+        # absent file); after, there is no "after" key at all (an absent file has "after": None).
+        too_big = bool(cp is not None and cp.get("skipped")) or bool(after is not None and after.get("skipped"))
+        absent_before = cp is not None and cp.get("sha256") is None and not cp.get("skipped")
+        gone_after = after is not None and "after" in after and after["after"] is None
+        if absent_before and not gone_after:
+            change = "created (too big to checkpoint)" if too_big else "created"
+        elif gone_after:
             change = "deleted"
+        elif too_big:
+            change = "changed (too big to checkpoint)"
         else:
             change = "modified"
         rows.append({"step": s["step"], "tool": s["tool"], "change": change, "summary": rewind.summary(s, root=root)})
