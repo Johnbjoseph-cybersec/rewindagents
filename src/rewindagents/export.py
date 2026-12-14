@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import difflib
+import hashlib
 import html
 import json
 import os
@@ -379,12 +380,23 @@ Log: {data["records"]} records, {chain}, head <code>{_esc(_short(data["head"]))}
 """
 
 
+def default_name(session: str) -> str:
+    """The page's file name when --out is not given: replay-<session>.html. A session id comes from the agent's
+    hook payload, so any character outside [A-Za-z0-9._-] ('/', '\\', ':') becomes '_' (a '/' made directories,
+    '../' left .rewindagents/), with a short hash of the real id so two ids that differ there still get two
+    files. A plain id (a Claude Code UUID) is used as it is."""
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", session)[:80]
+    if safe != session:
+        safe = f"{safe}-{hashlib.sha256(session.encode('utf-8')).hexdigest()[:8]}"
+    return f"replay-{safe}.html"
+
+
 def export(log_path: str | Path, session: str | None = None, out: str | Path | None = None,
            contents: bool = True, redact: bool = True) -> dict:
     """Write the page. Returns the build data plus 'out' (the path written) and 'bytes'."""
     data = build(log_path, session, contents, redact)
     page = render(data)
-    path = Path(out) if out else rewind.project_root(log_path) / ".rewindagents" / f"replay-{data['session']}.html"
+    path = Path(out) if out else rewind.project_root(log_path) / ".rewindagents" / default_name(data["session"])
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.rewindagents.tmp")
     tmp.write_text(page, encoding="utf-8", newline="")   # the same bytes on every OS: no \r\n on Windows
