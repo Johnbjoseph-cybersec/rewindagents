@@ -254,7 +254,10 @@ class TestCli(unittest.TestCase):
                 a = Agent(d)
                 a.write("app.py", "v1")
                 a.write("app.py", "v2")
-                with patch.object(hook, "installed", return_value=installed):
+                # invocation() also says "rewindagents" after `pip install -e .` (hook.editable), so pin both:
+                # otherwise the installed=False case depends on how the suite itself was installed.
+                with patch.object(hook, "installed", return_value=installed), \
+                        patch.object(hook, "editable", return_value=False):
                     code, out, _ = cli("--log", str(a.log), "rewind", "1")
                 self.assertEqual(code, 0)
                 # the rewind is step 3; undoing it means going back to how things were after step 2

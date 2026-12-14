@@ -36,6 +36,9 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   activated, that command fails with "No module named rewindagents", including the "undo it with" line after a
   revert. They now name the `rewindagents` command pip wrote, found from the install's own `direct_url.json`
   record for this source tree (PEP 610).
+- Test suite: `test_undo_hint_names_the_command_that_exists` failed when the suite ran from an editable install
+  (`pip install -e .`): it pinned `hook.installed` but not `hook.editable`, and either one makes the hint say
+  `rewindagents`. It now pins both.
 
 ## [1.2.0] - 2026-11-18
 
