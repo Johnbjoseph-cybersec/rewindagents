@@ -188,11 +188,11 @@ def main(argv: list[str] | None = None) -> int:
     bl = sub.add_parser("blame", help="which agent step wrote each line of a file (FILE), or one line "
                                       "(FILE:LINE), with how to see that step and take it back")
     bl.add_argument("target", metavar="FILE[:LINE]", help="a file, or a file and a 1-based line number")
-    bl.add_argument("--session", help="default: the session that wrote the last record")
+    bl.add_argument("--session", help="only this session's steps (default: every session, oldest first)")
     hi = sub.add_parser("history", help="one file's timeline: every step that created, changed or deleted it, "
                                         "oldest first, with how to put it back to any version")
     hi.add_argument("file", help="the file to trace")
-    hi.add_argument("--session", help="default: the session that wrote the last record")
+    hi.add_argument("--session", help="only this session's steps (default: every session, oldest first)")
     ini = sub.add_parser("init", help="find the coding agents you use and add the hook to each (asks first)")
     ini.add_argument("--yes", "-y", action="store_true", help="install without asking")
     ini.add_argument("--global", dest="global_", action="store_true",
@@ -816,10 +816,10 @@ def _blame(a: argparse.Namespace) -> int:
     try:
         b = bl.blame(a.log, path, a.session)
     except bl.NoVersions:
-        session = a.session or rewind.latest_session(a.log)
         rel = rewind.relative(Path(path).resolve(), root)
-        print(f"rewindagents: no recorded step in session {session} changed {rel}", file=sys.stderr)
-        for line in _elsewhere(a.log, path, rel, session, "blame"):
+        where = f"in session {a.session}" if a.session else "in any recorded session"
+        print(f"rewindagents: no recorded step {where} changed {rel}", file=sys.stderr)
+        for line in _elsewhere(a.log, path, rel, a.session, "blame"):
             print(line, file=sys.stderr)
         return 1
     except rewind.RewindError as e:
@@ -827,21 +827,32 @@ def _blame(a: argparse.Namespace) -> int:
         return 1
     rel = rewind.relative(b["target"], root)
     rows = b["lines"]
+    many = len({s["session"] for s in b["steps"].values()}) > 1     # lines from more than one session
+    latest = rewind.latest_session(a.log)
+
+    def label(n) -> str:
+        s = b["steps"][n]
+        return f"{s['session'][:8]} step {s['step']}" if many else f"step {s['step']}"
 
     def who(n: int) -> str:
-        return "before" if n == bl.BEFORE else "by hand" if n == bl.HAND else f"step {n}"
+        return "before" if n == bl.BEFORE else "by hand" if n == bl.HAND else label(n)
 
     def about(n: int) -> str:
         if n == bl.BEFORE:
-            return "already in the file before the session first changed it"
+            return ("already in the file before the agent first changed it" if many
+                    else "already in the file before the session first changed it")
         if n == bl.HAND:
-            return (f"not from a recorded step: changed after step {b['last_step']} (by hand, or by a tool the "
+            return (f"not from a recorded step: changed after {label(b['last_step'])} (by hand, or by a tool the "
                     f"hook does not see)")
         s = b["steps"][n]
         return f"{s['tool']}: {rewind.summary(s, root=root)}"
 
+    def in_session(n: int) -> str:        # replay and revert default to the newest session
+        sid = b["steps"][n]["session"]
+        return "" if sid == latest else f" --session {sid}"
+
     if b["absent"]:
-        print(f"{rel} does not exist now (last recorded change: step {b['last_step']}); "
+        print(f"{rel} does not exist now (last recorded change: {label(b['last_step'])}); "
               f"`{invocation()} history {rel}` lists its steps")
         return 1
     if line is not None:
@@ -853,8 +864,9 @@ def _blame(a: argparse.Namespace) -> int:
         print(f"{rel}:{line}  {text.rstrip()}")
         print(f"  written by {who(n)} -- {about(n)}")
         if n > 0:
-            print(f"  see that step:            {invocation()} replay --step {n} --diff")
-            print(f"  take back that step only: {invocation()} revert {n}")
+            k = b["steps"][n]["step"]
+            print(f"  see that step:            {invocation()} replay --step {k} --diff{in_session(n)}")
+            print(f"  take back that step only: {invocation()} revert {k}{in_session(n)}")
         return 0
     width = max((len(who(n)) for n, _ in rows), default=6)
     for i, (n, text) in enumerate(rows, 1):
@@ -868,18 +880,20 @@ def _blame(a: argparse.Namespace) -> int:
     return 0
 
 
-def _elsewhere(log_path, path, rel: str, session: str, cmd: str) -> list[str]:
-    """Where to look next when `history` / `blame` found no step for `path` in `session`: the files under it
-    (a directory has no timeline of its own), and the log's other sessions (each agent chat is one)."""
+def _elsewhere(log_path, path, rel: str, session: str | None, cmd: str) -> list[str]:
+    """Where to look next when `history` / `blame` found no step for `path` (in `session`, or in any session when
+    it is None): the files under it (a directory has no timeline of its own), and, when one session was asked
+    for, the log's other sessions (each agent chat is one)."""
     from . import history as hist
     out: list[str] = []
     root = rewind.project_root(log_path)
     under = hist.paths_under(log_path, path, session) if Path(path).is_dir() else []
     if under:
-        out.append(f"  {rel} is a directory; files under it the agent changed in session {session}:")
+        out.append(f"  {rel} is a directory; files under it the agent changed"
+                   f"{f' in session {session}' if session else ''}:")
         out += [f"    {rewind.relative(p, root)}" for p in under]
         out.append(f"  then: {invocation()} {cmd} FILE")
-    others = len({r["session"] for r in log.read(log_path)} - {session})
+    others = len({r["session"] for r in log.read(log_path)} - {session}) if session else 0
     if others:
         out.append(f"  the log has {others} other session{'s' if others != 1 else ''}: "
                    f"`{invocation()} sessions --grep {shlex.quote(rel)}` lists the ones that mention it, then add "
@@ -892,17 +906,25 @@ def _history(a: argparse.Namespace) -> int:
     rows, target = hist.file_history(a.log, a.file, a.session)
     root = rewind.project_root(a.log)
     rel = rewind.relative(target, root)
-    session = a.session or rewind.latest_session(a.log)
     if not rows:
-        print(f"the agent never created, changed or deleted {rel} in session {session}")
-        for line in _elsewhere(a.log, a.file, rel, session, "history"):
+        where = f"in session {a.session}" if a.session else "in any recorded session"
+        print(f"the agent never created, changed or deleted {rel} {where}")
+        for line in _elsewhere(a.log, a.file, rel, a.session, "history"):
             print(line)
         return 1
-    print(f"{rel}: {len(rows)} change{'s' if len(rows) != 1 else ''} in session {session} (oldest first)")
+    sids = list(dict.fromkeys(r["session"] for r in rows))
+    where = f"in session {sids[0]}" if len(sids) == 1 else f"across {len(sids)} sessions"
+    print(f"{rel}: {len(rows)} change{'s' if len(rows) != 1 else ''} {where} (oldest first)")
     for r in rows:
-        print(f"  step {r['step']:>3}  {r['change']:<28}  {r['tool']:<8} {r['summary']}")
-    print(f"  put it back to how it was right after any step:  {invocation()} rewind N --only {rel}")
-    print(f"  or to before the agent ever touched it:          {invocation()} rewind 0 --only {rel}")
+        who = f"step {r['step']:>3}" if len(sids) == 1 else f"{r['session'][:8]} step {r['step']:>3}"
+        print(f"  {who}  {r['change']:<28}  {r['tool']:<8} {r['summary']}")
+    # rewind works within one session; it defaults to the newest, so name the session when that is not it
+    latest = rewind.latest_session(a.log)
+    last, first = sids[-1], sids[0]
+    tail = "" if len(sids) == 1 and last == latest else " --session SESSION" if len(sids) > 1 else f" --session {last}"
+    first_tail = "" if first == latest else f" --session {first}"
+    print(f"  put it back to how it was right after any step:  {invocation()} rewind N --only {rel}{tail}")
+    print(f"  or to before the agent ever touched it:          {invocation()} rewind 0 --only {rel}{first_tail}")
     return 0
 
 

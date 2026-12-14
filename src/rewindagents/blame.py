@@ -37,8 +37,11 @@ def _lines(data: bytes | None) -> list[str] | None:
 
 
 def versions(log_path, path, session: str | None = None) -> tuple[list[tuple[int, dict, bytes | None]], str]:
-    """[(step, step dict or {}, bytes or None when absent)] for `path`, oldest first; the first entry is the
-    state before the first step that changed it (step 0 = before the session). Returns (versions, target)."""
+    """[(n, step dict or {}, bytes or None when absent)] for `path`, oldest first; the first entry is the
+    state before the first step that changed it (n 0 = before the session). Walks `session`, or every session
+    in log order when it is None (rewind.file_steps). n is the step's position in that walk, from 1: the step
+    number when one session is walked; the step dict carries its own "session" and "step". Returns
+    (versions, target)."""
     target = str(Path(path).resolve())
 
     def same(p) -> bool:          # the log may hold /var/... where resolve() gives /private/var/... (macOS)
@@ -55,7 +58,8 @@ def versions(log_path, path, session: str | None = None) -> tuple[list[tuple[int
         return f.read_bytes()
 
     out: list[tuple[int, dict, bytes | None]] = []
-    for s in rewind.steps(log_path, session):
+    steps_list = rewind.file_steps(log_path, session)
+    for n, s in enumerate(steps_list, 1):
         cp = next((c for c in s.get("checkpoints") or [] if same(c.get("path"))), None)
         after = next((e for e in s.get("after") or [] if same(e.get("path"))), None)
         if cp is None and after is None:
@@ -66,12 +70,11 @@ def versions(log_path, path, session: str | None = None) -> tuple[list[tuple[int
         if not out:
             out.append((BEFORE, {}, read(cp.get("sha256")) if cp is not None else None))
         if after is not None:
-            out.append((s["step"], s, read(after.get("after"))))
+            out.append((n, s, read(after.get("after"))))
         else:   # a step with a before copy but no after entry: its result is the next step's before copy
-            out.append((s["step"], s, _PENDING))
+            out.append((n, s, _PENDING))
     # fill pending versions from the next step's before-copy of the file, or the last from the file on disk
     fixed: list[tuple[int, dict, bytes | None]] = []
-    steps_list = rewind.steps(log_path, session)
     for n, s, data in out:
         if data is _PENDING:
             nxt = None
@@ -90,7 +93,8 @@ def versions(log_path, path, session: str | None = None) -> tuple[list[tuple[int
 
 def blame(log_path, path, session: str | None = None) -> dict:
     """{"lines": [(attribution, text)], "steps": {n: step}, "target": path, "last_step": n or None,
-    "absent": bool}. attribution: a step number, BEFORE (0) or HAND (-1)."""
+    "absent": bool}. attribution: a step's n from versions() (its step number when one session is walked; the
+    step dict in "steps" names its session and step), BEFORE (0) or HAND (-1)."""
     vers, target = versions(log_path, path, session)
     p = Path(target)
     now = p.read_bytes() if p.is_file() else None

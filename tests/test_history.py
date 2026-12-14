@@ -85,6 +85,43 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(code, 1)
 
 
+
+class TestHistoryAcrossSessions(unittest.TestCase):
+    """Each agent chat is a new session. history used to read only the newest one, so after any new chat it
+    said the agent never touched a file it had changed twice."""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        Agent(self.d, "sess-aaa").write("app.py", "v1")             # sess-aaa step 1
+        Agent(self.d, "sess-aaa").write("app.py", "v2")             # sess-aaa step 2
+        Agent(self.d, "sess-bbb").write("app.py", "v3")             # sess-bbb step 1
+        Agent(self.d, "sess-ccc").bash("echo hi")                   # newest session: changes nothing
+        self.log = self.d / ".rewindagents" / "log.jsonl"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_history_lists_every_session_oldest_first(self):
+        rows, _ = history.file_history(self.log, str(self.d / "app.py"))
+        self.assertEqual([(r["session"], r["step"], r["change"]) for r in rows],
+                         [("sess-aaa", 1, "created"), ("sess-aaa", 2, "modified"), ("sess-bbb", 1, "modified")])
+
+    def test_cli_names_the_sessions(self):
+        code, out, _ = cli("--log", str(self.log), "history", str(self.d / "app.py"))
+        self.assertEqual(code, 0)
+        self.assertIn("3 changes across 2 sessions", out)
+        self.assertIn("sess-aaa step   1", out)
+        self.assertIn("sess-bbb step   1", out)
+        self.assertIn("rewind 0 --only app.py --session sess-aaa", out)
+
+    def test_session_option_still_narrows_it(self):
+        code, out, _ = cli("--log", str(self.log), "history", str(self.d / "app.py"), "--session", "sess-bbb")
+        self.assertEqual(code, 0)
+        self.assertIn("1 change in session sess-bbb", out)
+        code, out, _ = cli("--log", str(self.log), "history", str(self.d / "app.py"), "--session", "sess-ccc")
+        self.assertEqual(code, 1)
+        self.assertIn("in session sess-ccc", out)
 class TestTooBigToCheckpoint(unittest.TestCase):
     """A file over the hook's size limit (hook.MAX_CHECKPOINT_BYTES, 20 MB) is recorded with "skipped" and no
     hash. history read a file that GREW past the limit as "deleted" (its after-entry has no "after" hash, which
@@ -129,11 +166,19 @@ class TestNoMatchSaysWhereToLook(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_names_the_session_and_the_other_sessions(self):
-        code, out, _ = cli("--log", self.log, "history", str(self.d / "nope.py"))
+        code, out, _ = cli("--log", self.log, "history", str(self.d / "nope.py"), "--session", "sess-bbb")
         self.assertEqual(code, 1)
         self.assertIn("never created, changed or deleted nope.py in session sess-bbb", out)
         self.assertIn("the log has 1 other session", out)
         self.assertIn("sessions --grep nope.py", out)
+
+    def test_without_session_it_says_no_session_changed_it(self):
+        code, out, _ = cli("--log", self.log, "history", str(self.d / "nope.py"))
+        self.assertEqual(code, 1)
+        self.assertIn("never created, changed or deleted nope.py in any recorded session", out)
+        self.assertNotIn("other session", out)                        # every session was searched already
+        code, out, _ = cli("--log", self.log, "history", str(self.d / "src"))
+        self.assertIn("    src/util.py", out)                         # found in sess-aaa, not the newest
 
     def test_a_directory_lists_the_files_under_it_that_have_history(self):
         code, out, _ = cli("--log", self.log, "history", str(self.d / "src"), "--session", "sess-aaa")

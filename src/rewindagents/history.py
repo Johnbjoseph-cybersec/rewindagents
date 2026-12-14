@@ -10,8 +10,9 @@ from . import rewind
 
 
 def file_history(log_path, path, session: str | None = None) -> tuple[list[dict], str]:
-    """Every step that touched `path`, oldest first. Each row: step, tool, the kind of change, and the step's
-    one-line summary. Returns (rows, the absolute path it traced)."""
+    """Every step that touched `path`, oldest first: in `session`, or in every session when it is None. Each
+    row: session, step, tool, the kind of change, and the step's one-line summary. Returns (rows, the absolute
+    path it traced)."""
     target = str(Path(path).resolve())
 
     def same(p) -> bool:          # the log may hold /var/... where resolve() gives /private/var/... (macOS)
@@ -19,7 +20,7 @@ def file_history(log_path, path, session: str | None = None) -> tuple[list[dict]
 
     root = rewind.project_root(log_path)
     rows: list[dict] = []
-    for s in rewind.steps(log_path, session):
+    for s in rewind.file_steps(log_path, session):
         cp = next((c for c in s.get("checkpoints") or [] if same(c.get("path"))), None)
         after = next((e for e in s.get("after") or [] if same(e.get("path"))), None)
         if cp is None and after is None:
@@ -37,16 +38,17 @@ def file_history(log_path, path, session: str | None = None) -> tuple[list[dict]
             change = "changed (too big to checkpoint)"
         else:
             change = "modified"
-        rows.append({"step": s["step"], "tool": s["tool"], "change": change, "summary": rewind.summary(s, root=root)})
+        rows.append({"session": s["session"], "step": s["step"], "tool": s["tool"], "change": change,
+                     "summary": rewind.summary(s, root=root)})
     return rows, target
 
 
 def paths_under(log_path, directory, session: str | None = None) -> list[str]:
-    """Absolute paths of the files under `directory` that some step of the session created, changed or deleted,
-    sorted. `history DIR` has no timeline of its own, so it names these instead."""
+    """Absolute paths of the files under `directory` that some step created, changed or deleted (in `session`, or
+    in any session when it is None), sorted. `history DIR` has no timeline of its own, so it names these."""
     top = Path(directory).resolve()
     found: set[str] = set()
-    for s in rewind.steps(log_path, session):
+    for s in rewind.file_steps(log_path, session):
         for e in (s.get("checkpoints") or []) + (s.get("after") or []):
             p = e.get("path")
             if p and Path(p).resolve() != top and Path(p).resolve().is_relative_to(top):
