@@ -1,0 +1,16 @@
+# Version updates only; nothing here changes repository settings. The workflows pin every action to a commit
+# SHA (the tag is the comment), and a SHA never moves by itself: Dependabot opens a PR that bumps the SHA and
+# its comment. The VS Code extension's npm dev dependencies (vscode/package-lock.json) had 17 Dependabot alerts
+# until #3 updated them by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /vscode
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
