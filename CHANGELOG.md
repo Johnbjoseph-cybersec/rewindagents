@@ -44,6 +44,12 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   required-check names) are unchanged. Tests: `tests/test_ci.py`.
 
 ### Fixed
+- `undo` after `undo --only FILE` rolled other files back several steps at once. The --only undo moved the
+  cursor for every file, so with steps 1 `a 1->2`, 2 `b 1->2`, 3 `a 2->3`, 4 `b 2->3`, `undo --only a.txt` then
+  `undo` took b.txt from 3 to 1 (steps 2 and 4 as "the agent's last change"). A record made with `--only` now
+  moves only the files it put back, so the next `undo` takes b.txt from 3 to 2. The report of an `--only` undo
+  says `a.txt now as after step 2` instead of `now at step 2 of 4`, which was not true of the other files.
+  Tests: `tests/test_undo.py`.
 - `undo` right after `revert K` silently put step K's change back. It counted only the agent's own steps, so
   it aimed at the step before the agent's last change, which lies before the revert, and rewinding there undid
   the revert too (steps 1 `f.txt a->A`, 2 `g.txt`, 3 `f.txt h->H`, `revert 1`, `undo` left `A ... h`). Undo

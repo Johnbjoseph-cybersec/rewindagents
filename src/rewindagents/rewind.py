@@ -187,27 +187,61 @@ def _is_control(step: dict) -> bool:
     return step.get("tool") == "rewindagents"
 
 
+def cursors(all_steps: list[dict]) -> tuple[int, dict[str, int]]:
+    """Where the files currently are: (the step every file reflects, {path: step} for the files a later
+    `--only` undo/rewind moved on their own). After an undo/rewind/branch the tree sits at that record's
+    to_step; otherwise at the last step. A record made with --only moves only the files it put back, so
+    `undo --only a.txt` does not drag every other file back with it. `undo` counts back from here, so
+    repeated `undo` walks through the agent's work instead of flip-flopping with its own records."""
+    per: dict[str, int] = {}
+    i = len(all_steps)
+    while i > 0:
+        last = all_steps[i - 1]
+        if not (_is_control(last) and last.get("to_step") is not None):
+            return i, per
+        if not last.get("only"):
+            return last["to_step"], per
+        for cp in last.get("checkpoints") or []:
+            if isinstance(cp, dict) and cp.get("path"):
+                per.setdefault(cp["path"], last["to_step"])      # walking back: the latest record wins
+        i -= 1
+    return 0, per
+
+
 def effective_cursor(all_steps: list[dict]) -> int:
-    """The step the files currently reflect. After an undo/rewind/branch the tree sits at that record's
-    to_step; otherwise at the last step. `undo` counts back from here, so repeated `undo` walks through
-    the agent's work instead of flip-flopping with its own records."""
-    if all_steps:
-        last = all_steps[-1]
-        if _is_control(last) and last.get("to_step") is not None:
-            return last["to_step"]
-    return len(all_steps)
+    """The step every file reflects (see cursors(); files moved alone by an --only record may differ)."""
+    return cursors(all_steps)[0]
 
 
 def live_changes(all_steps: list[dict], reverts: bool = False) -> list[dict]:
     """The agent's own file-changing steps the tree still reflects, oldest first: not rewindagents'
-    records, and not steps that checkpointed no file (a Read, a Grep).
+    records, and not steps that checkpointed no file (a Read, a Grep). A step counts while at least one
+    file it changed still reflects it (see cursors()).
 
     reverts=True also counts each `revert K` still in place as a change: that is the list `undo N` counts
     back over, because undo undoes the last action, and a revert is one. Without it, `undo` right after
     `revert K` aimed at the agent's step before the revert, and rewinding there quietly put step K's
     change back as well."""
-    return [s for s in all_steps[:effective_cursor(all_steps)]
-            if (not _is_control(s) or (reverts and s.get("reverted") is not None)) and s.get("checkpoints")]
+    upto, per = cursors(all_steps)
+    out = []
+    for s in all_steps:
+        if (_is_control(s) and not (reverts and s.get("reverted") is not None)) or not s.get("checkpoints"):
+            continue
+        paths = [cp.get("path") for cp in s["checkpoints"] if isinstance(cp, dict)]
+        if any(per.get(q, upto) >= s["step"] for q in paths):
+            out.append(s)
+    return out
+
+
+def still_changed(all_steps: list[dict], steps_back: list[dict]) -> list[str] | None:
+    """The files an undo of `steps_back` must put back, when an --only record moved some files on their own
+    (so a plain rewind to one step would move the others too); None when every file is at the same step."""
+    upto, per = cursors(all_steps)
+    if not per:
+        return None
+    return list(dict.fromkeys(cp["path"] for s in steps_back for cp in s["checkpoints"]
+                              if isinstance(cp, dict) and cp.get("path")
+                              and per.get(cp["path"], upto) >= s["step"]))
 
 
 def undo_target(all_steps: list[dict], count: int) -> int:

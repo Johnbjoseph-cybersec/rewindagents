@@ -192,6 +192,43 @@ class TestUndo(unittest.TestCase):
             self.assertTrue((d / "g.txt").exists())
             self.assertTrue(verify(a.log)[0])
 
+    def test_undo_after_undo_only_moves_one_file_one_step(self):
+        # steps 1 a 1->2, 2 b 1->2, 3 a 2->3, 4 b 2->3. `undo --only a.txt` (a=2), then plain `undo` used to
+        # take b from 3 to 1 -- undoing steps 2 and 4 as "the agent's last change" -- because the --only
+        # undo moved the cursor for every file.
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "a.txt").write_text("1")
+            (d / "b.txt").write_text("1")
+            ag = Agent(d)
+            ag.write("a.txt", "2")
+            ag.write("b.txt", "2")
+            ag.write("a.txt", "3")
+            ag.write("b.txt", "3")
+            L = ("--log", str(ag.log))
+            code, out, _ = cli(*L, "undo", "--only", str(d / "a.txt"))
+            self.assertEqual(code, 0)
+            self.assertEqual(((d / "a.txt").read_text(), (d / "b.txt").read_text()), ("2", "3"))
+            self.assertIn("a.txt now as after step 2", out)          # not "now at step 2" for every file
+            code, out, _ = cli(*L, "undo", "-n")
+            self.assertEqual(code, 0)
+            self.assertIn("b.txt", out)
+            self.assertNotIn("a.txt", out.split("this is a preview")[0])
+            code, _, _ = cli(*L, "undo")
+            self.assertEqual(code, 0)
+            self.assertEqual(((d / "a.txt").read_text(), (d / "b.txt").read_text()), ("2", "2"))
+            cli(*L, "undo")                                          # step 2: b 2 -> 1
+            self.assertEqual(((d / "a.txt").read_text(), (d / "b.txt").read_text()), ("2", "1"))
+            cli(*L, "undo")                                          # step 1: a 2 -> 1
+            self.assertEqual(((d / "a.txt").read_text(), (d / "b.txt").read_text()), ("1", "1"))
+            code, _, err = cli(*L, "undo")
+            self.assertEqual(code, 1)
+            self.assertIn("nothing to undo", err)
+            code, _, _ = cli(*L, "redo")                             # redo reverses the last undo only
+            self.assertEqual(code, 0)
+            self.assertEqual(((d / "a.txt").read_text(), (d / "b.txt").read_text()), ("2", "1"))
+            self.assertTrue(verify(ag.log)[0])
+
     def test_redo_with_nothing_to_redo_exits_one(self):
         code, _, err = self.redo()
         self.assertEqual(code, 1)
