@@ -1300,7 +1300,7 @@ def docs_html(cfg, f):
 
 <h2 id="remove">Remove it</h2>
 %(uninstall)s
-<p><code>rewindagents init --undo</code> removes the hook from every agent <code>init</code> set up, deletes a config file that held nothing else, and keeps what was recorded. <code>uninstall</code> removes only the hook entries <code>install</code> wrote, so every other hook and setting stays, and it never touches <code>.rewindagents/</code>: recorded sessions can still be replayed and rewound. To remove everything, also delete <code>.rewindagents/</code> in the project and uninstall the package (<code>pipx uninstall rewindagents</code> or <code>pip uninstall rewindagents</code>). Nothing else was created.</p>
+<p><code>rewindagents init --undo</code> removes the hook from every agent <code>init</code> set up, deletes a config file it created that held nothing else (a file you had before <code>init</code> stays), and keeps what was recorded. <code>uninstall</code> removes only the hook entries <code>install</code> wrote, so every other hook and setting stays, and it never touches <code>.rewindagents/</code>: recorded sessions can still be replayed and rewound. To remove everything, also delete <code>.rewindagents/</code> in the project and uninstall the package (<code>pipx uninstall rewindagents</code> or <code>pip uninstall rewindagents</code>). Nothing else was created.</p>
 
 <h2 id="tests">Tests</h2>
 %(tests)s

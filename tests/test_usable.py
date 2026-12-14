@@ -330,15 +330,84 @@ class TestInitUndo(unittest.TestCase):
         dead = "/no/such/venv/bin/python -m rewindagents hook"
         hook.install(f, command=dead, agent="claude")
         init.undo(root=self.root, home=self.home, out=io.StringIO())
-        self.assertFalse(f.exists())
+        # the hook is gone; the file stays (as {}) because init did not create it (backlog 9)
+        self.assertEqual(json.loads(f.read_text()), {})
 
     def test_cli_flag(self):
-        hook.install(self.root / ".claude/settings.json", agent="claude")
         with Here(self.root), mock.patch.object(Path, "home", return_value=self.home):
+            self.assertEqual(cli("init", "--yes", "--agent", "claude")[0], 0)
+            self.assertTrue((self.root / ".claude/settings.json").exists())
             code, out, _ = cli("init", "--undo")
         self.assertEqual(code, 0)
         self.assertIn("removed", out)
         self.assertFalse((self.root / ".claude/settings.json").exists())
+
+
+class TestInitUndoKeepsFilesItDidNotCreate(unittest.TestCase):
+    """Backlog 9: init --undo deleted any config left as {} after removing the hook, so a `{}` the user had
+    before init (even one git tracks) was deleted, with its directory."""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        t = Path(self.tmp.name).resolve()
+        self.root, self.home = t / "proj", t / "home"
+        self.root.mkdir()
+        self.home.mkdir()
+        self.f = self.root / ".claude/settings.json"
+        # `{}` plus this platform's line end: what the agent (and agents.uninstall) writes on this OS
+        self.empty = b"{}\r\n" if os.name == "nt" else b"{}\n"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def init_and_undo(self):
+        self.assertEqual(init.main(yes=True, root=self.root, home=self.home, path="", out=io.StringIO(),
+                                   only=["claude"]), 0)
+        self.assertTrue(hook.ours(agents.commands_in(agents.AGENTS["claude"], self.f)["PreToolUse"][0]))
+        out = io.StringIO()
+        self.assertEqual(init.undo(root=self.root, home=self.home, out=out, only=["claude"]), 0, out.getvalue())
+        return out.getvalue()
+
+    def test_a_tracked_empty_config_survives_byte_identical(self):
+        git_repo(self.root)
+        self.f.parent.mkdir()
+        self.f.write_bytes(self.empty)
+        git(self.root, "add", ".claude/settings.json")
+        git(self.root, "commit", "-q", "-m", "settings")
+        text = self.init_and_undo()
+        self.assertEqual(self.f.read_bytes(), self.empty, text)
+        self.assertEqual(git(self.root, "status", "--porcelain", "--untracked-files=no").strip(), "")
+        self.assertRegex(text, r"claude\s+removed\s+\.claude/settings\.json  \(file kept:")
+
+    def test_an_untracked_empty_config_in_a_repo_survives(self):
+        git_repo(self.root)
+        self.f.parent.mkdir()
+        self.f.write_bytes(self.empty)
+        self.init_and_undo()
+        self.assertEqual(self.f.read_bytes(), self.empty)
+
+    def test_an_empty_config_outside_git_survives(self):
+        self.f.parent.mkdir()
+        self.f.write_bytes(self.empty)
+        self.init_and_undo()
+        self.assertEqual(self.f.read_bytes(), self.empty)
+
+    def test_a_config_init_created_outside_git_is_still_deleted(self):
+        text = self.init_and_undo()
+        self.assertFalse(self.f.exists(), text)
+        self.assertFalse((self.root / ".claude").exists())
+        self.assertIn("file deleted", text)
+        self.assertFalse((self.root / ".rewindagents").exists())   # the record goes with the last file in it
+
+    def test_a_global_empty_config_survives(self):
+        g = self.home / ".claude/settings.json"
+        g.parent.mkdir()
+        g.write_bytes(self.empty)
+        self.assertEqual(init.main(yes=True, global_=True, root=self.root, home=self.home, path="",
+                                   out=io.StringIO(), only=["claude"]), 0)
+        self.assertEqual(init.undo(global_=True, root=self.root, home=self.home, out=io.StringIO(),
+                                   only=["claude"]), 0)
+        self.assertEqual(g.read_bytes(), self.empty)
 
 
 class TestInitGlobalWithNoHomeDirectory(unittest.TestCase):
