@@ -41,6 +41,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   required-check names) are unchanged. Tests: `tests/test_ci.py`.
 
 ### Fixed
+- `verify --head` took any string, so a truncated or mistyped hash (`verify --head abc`) reported `TAMPERED`,
+  exit 1, blaming the log for a wrong argument. `--head` now needs the full 64-character hash `head` prints
+  (either case); anything else exits 2 with that message and checks nothing, as the exit-code contract says for
+  a command that could not run as asked. Tests: `tests/test_log.py`.
 - `status` said `ok (another rewindagents hook, not tested by status)` and exited 0 for a rewindagents hook this
   install did not write, even when its Python no longer had rewindagents and the hook recorded nothing. When the
   command is recognisably a rewindagents hook (`[PYTHONPATH=DIR] PYTHON -m rewindagents hook [--agent NAME]`, or

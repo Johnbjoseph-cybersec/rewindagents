@@ -519,6 +519,14 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
         print(rec["hash"])
         return 0
     if a.cmd == "verify":
+        if a.head is not None:
+            h = a.head.strip().lower()
+            if len(h) != 64 or any(c not in "0123456789abcdef" for c in h):
+                # a short or mistyped hash can never match, and TAMPERED would blame the log for it
+                print(f"rewindagents: --head needs the full 64-character hash printed by `{invocation()} head` "
+                      f"(got {len(a.head.strip())} characters); nothing was checked", file=sys.stderr)
+                return 2
+            a.head = h
         ok, n, msg = log.verify(a.log, a.head)
         print(f"{'OK' if ok else 'TAMPERED'}: {n} records, {msg}")
         return 0 if ok else 1
