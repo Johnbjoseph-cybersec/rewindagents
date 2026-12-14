@@ -119,6 +119,9 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   0. They now exit 2 with the same guidance as `rewind` and `replay` (add the hook with `rewindagents init`), as
   the README exit codes say. `marks`, `unmark` and `guard` without `--check` still work before the first session.
   Tests: `tests/test_exit_codes.py`.
+- Counts in `sessions` (`1 steps  1 files`), `export` and `bundle` / `import` (`1 steps`, `1 records`), `fork` and
+  `rewind --dry-run` (`would change 1 files`) now agree with their noun (`1 step`, `1 file`), as `summary` and
+  `undo` already did. Tests: `tests/test_usable.py`.
 
 ## [1.2.0] - 2026-11-18
 

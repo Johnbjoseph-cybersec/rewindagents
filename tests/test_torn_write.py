@@ -262,7 +262,7 @@ class TornWrite(unittest.TestCase):
         torn = self.tear()                                       # line 3: a fragment, no newline
         p = cli(self.d, "import", str(b))
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-        self.assertIn("imported session moved: 1 steps, 2 records", p.stdout)
+        self.assertIn("imported session moved: 1 step, 2 records", p.stdout)
         self.assertIn("note: this log has a torn write (record 3: not a valid record", p.stdout)
         raw = self.lp.read_bytes()
         self.assertTrue(raw.startswith(torn), "bytes already in the log were rewritten")

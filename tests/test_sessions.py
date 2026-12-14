@@ -115,7 +115,7 @@ class TestCli(unittest.TestCase):
             self.assertRegex(lines[0], r"^one  \d{4}-\d\d-\d\d \d\d:\d\d:\d\d to \d{4}-\d\d-\d\d \d\d:\d\d:\d\d  3 steps  2 files$")
             self.assertEqual(lines[1], "    files: app/config.py, README.md")
             self.assertTrue(lines[2].startswith("two  "), lines[2])
-            self.assertTrue(lines[2].endswith("  2 steps  1 files  (latest)"), lines[2])
+            self.assertTrue(lines[2].endswith("  2 steps  1 file  (latest)"), lines[2])
             self.assertEqual(lines[3], "    files: app/config.py")
             self.assertNotIn(str(Path(d).resolve()), out)
 
