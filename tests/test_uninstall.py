@@ -146,5 +146,44 @@ class TestCli(unittest.TestCase):
         self.assertIn("never touches `.rewindagents/`", readme)
 
 
+
+class TestMalformedConfig(unittest.TestCase):
+    """Backlog 13: install/uninstall printed a Python traceback (AttributeError, JSONDecodeError) on a config
+    file of the wrong shape; init reports the same files in one line."""
+
+    BAD = {"hooks is a list": '{"hooks": []}', "bad JSON": "{bad",
+           "entry is a string": '{"hooks": {"PreToolUse": ["x"]}}',
+           "inner hooks is a string": '{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": "x"}]}}'}
+
+    def run_cli(self, d, *argv):
+        import subprocess
+        env = dict(os.environ, PYTHONPATH=str(SRC))
+        return subprocess.run([sys.executable, "-m", "rewindagents", *argv], cwd=d, env=env,
+                              capture_output=True, text=True, timeout=60)
+
+    def test_install_and_uninstall_report_a_malformed_config_and_leave_it(self):
+        for why, text in self.BAD.items():
+            for cmd in ("install", "uninstall"):
+                with self.subTest(why=why, cmd=cmd), TemporaryDirectory() as d:
+                    f = Path(d, ".claude", "settings.json")
+                    f.parent.mkdir()
+                    f.write_bytes(text.encode())
+                    p = self.run_cli(d, cmd)
+                    self.assertEqual(p.returncode, 1, p.stderr)
+                    self.assertNotIn("Traceback", p.stderr)
+                    self.assertIn("settings.json", p.stderr)
+                    self.assertIn("fix the file or move it aside", p.stderr)
+                    self.assertEqual(f.read_bytes(), text.encode())
+
+    def test_cursor_shape_entry_that_is_not_an_object(self):
+        with TemporaryDirectory() as d:
+            f = Path(d, ".cursor", "hooks.json")
+            f.parent.mkdir()
+            f.write_text('{"version": 1, "hooks": {"preToolUse": [7]}}')
+            p = self.run_cli(d, "install", "--agent", "cursor")
+            self.assertEqual(p.returncode, 1, p.stderr)
+            self.assertIn("'hooks.preToolUse' entry 1 is not an object", p.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

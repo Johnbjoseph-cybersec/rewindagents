@@ -300,16 +300,44 @@ def _hooks(agent: Agent, p: Path, settings: dict, create: bool) -> dict | None:
     return h if isinstance(h, dict) else None
 
 
+def _load(agent: Agent, p: Path) -> dict:
+    """The config file as a dict, after checking every part install/uninstall walk has the shape the agent
+    documents. Raises ValueError naming the file and the part (bad JSON, `hooks` not an object, an event
+    that is not a list, an entry that is not an object) so the caller can report it instead of crashing."""
+    text = p.read_text(encoding="utf-8") if p.exists() else ""
+    try:
+        settings = json.loads(text) if text.strip() else {}
+    except ValueError as e:
+        raise ValueError(f"{p}: not valid JSON ({e})") from None
+    if not isinstance(settings, dict):
+        raise ValueError(f"{p} does not hold a JSON object")
+    if p.name in agent.flat:
+        hooks, where = settings, ""
+    else:
+        hooks, where = settings.get("hooks", {}), "hooks."
+        if not isinstance(hooks, dict):
+            raise ValueError(f"{p}: 'hooks' is not an object (it is {type(hooks).__name__})")
+    for event in agent.events + agent.also_post:
+        entries = hooks.get(event, [])
+        if not isinstance(entries, list):
+            raise ValueError(f"{p}: '{where}{event}' is not a list")
+        for i, e in enumerate(entries):
+            if not isinstance(e, dict):
+                raise ValueError(f"{p}: '{where}{event}' entry {i + 1} is not an object")
+            if agent.shape != "cursor":
+                inner = e.get("hooks", [])
+                if not isinstance(inner, list) or not all(isinstance(h, dict) for h in inner):
+                    raise ValueError(f"{p}: the 'hooks' of '{where}{event}' entry {i + 1} is not a list of objects")
+    return settings
+
+
 def install(agent: Agent, settings_path: str | Path, command: str) -> bool:
     """Add the hook command to the agent's config file. Keeps everything already there.
 
     Returns True if the file changed, False if the hook was already installed.
     """
     p = Path(settings_path)
-    text = p.read_text(encoding="utf-8") if p.exists() else ""
-    settings = json.loads(text) if text.strip() else {}
-    if not isinstance(settings, dict):
-        raise ValueError(f"{p} does not hold a JSON object")
+    settings = _load(agent, p)
     hooks = _hooks(agent, p, settings, create=True)
     changed = False
     if agent.shape == "cursor":
@@ -347,10 +375,7 @@ def uninstall(agent: Agent, settings_path: str | Path, command: str) -> bool:
     p = Path(settings_path)
     if not p.exists():
         return False
-    text = p.read_text(encoding="utf-8")
-    settings = json.loads(text) if text.strip() else {}
-    if not isinstance(settings, dict):
-        raise ValueError(f"{p} does not hold a JSON object")
+    settings = _load(agent, p)
     hooks = _hooks(agent, p, settings, create=False)
     if hooks is None:
         return False
@@ -393,7 +418,7 @@ def uninstall(agent: Agent, settings_path: str | Path, command: str) -> bool:
 
 def commands_in(agent: Agent, settings_path: str | Path) -> dict[str, list[str]]:
     """The hook commands a config file holds, per event. Used by the tests to read back what `install` wrote."""
-    settings = json.loads(Path(settings_path).read_text(encoding="utf-8"))
+    settings = _load(agent, Path(settings_path))
     out: dict[str, list[str]] = {}
     hooks = _hooks(agent, Path(settings_path), settings, create=False) or {}
     for event in agent.events + agent.also_post:

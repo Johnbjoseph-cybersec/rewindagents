@@ -41,6 +41,9 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   required-check names) are unchanged. Tests: `tests/test_ci.py`.
 
 ### Fixed
+- `install` and `uninstall` crashed with a Python traceback on an agent config of the wrong shape (`{"hooks": []}`,
+  bad JSON, an event entry that is a string). They now print one line naming the file and the part that is wrong,
+  say to fix the file or move it aside, exit 1, and leave the file as it was. Tests: `tests/test_uninstall.py`.
 - `init` run in a subdirectory of a git repository installed the hook in that subdirectory without a word, while
   an agent started at the repository's top level reads its hooks there and so recorded nothing. `init` now prints
   a note naming the top level and `cd <top> && rewindagents init`; it still installs where it was run.
