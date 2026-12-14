@@ -140,6 +140,34 @@ class TestCli(unittest.TestCase):
             finally:
                 os.chdir(here)
 
+    def test_uninstall_names_another_rewindagents_hook_and_the_command_that_removes_it(self):
+        """Backlog 22: it said "not installed ...; left unchanged", exit 0, with a hook from another Python there."""
+        from contextlib import redirect_stderr
+        other = "/other/venv/bin/python3 -m rewindagents hook"   # never the hook command of this run
+        with TemporaryDirectory() as d:
+            here = os.getcwd()
+            os.chdir(d)
+            try:
+                f = Path(d, ".claude", "settings.json")
+                hook.install(f, command=other, agent="claude")
+                before = f.read_bytes()
+                for argv, fix in ((["uninstall"], "init --undo --agent claude"),
+                                  (["uninstall", "--settings", ".claude/settings.json"], "init --undo --agent claude"),
+                                  (["uninstall", "--settings", "elsewhere.json"], "delete that entry")):
+                    if "elsewhere.json" in argv:
+                        hook.install(Path(d, "elsewhere.json"), command=other, agent="claude")
+                    with self.subTest(argv=argv):
+                        err = io.StringIO()
+                        with redirect_stderr(err):
+                            code, out = cli(*argv)
+                        self.assertEqual(code, 1, out + err.getvalue())
+                        self.assertIn(f"holds another rewindagents hook ({other})", err.getvalue())
+                        self.assertIn(fix, err.getvalue())
+                        self.assertNotIn("not installed", out)
+                self.assertEqual(f.read_bytes(), before)
+            finally:
+                os.chdir(here)
+
     def test_readme_gives_the_undo_line(self):
         readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
         self.assertIn("rewindagents uninstall", readme)

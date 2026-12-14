@@ -19,6 +19,32 @@ def _agent_files() -> str:
                      for n, a in agents.AGENTS.items())
 
 
+def _other_hooks(agent: str, target) -> list[str]:
+    """The rewindagents hook commands in the file other than the one this install writes."""
+    mine = hook.hook_command(agent)
+    try:
+        have = agents.commands_in(agents.AGENTS[agent], target) if Path(target).is_file() else {}
+    except (ValueError, OSError):
+        return []
+    return sorted({c for cmds in have.values() for c in cmds if hook.ours(c) and c != mine})
+
+
+def _remove_any_hook(agent: str, target) -> str:
+    """How to take out every rewindagents hook (any interpreter) from this file: `init --undo` when it is the
+    file init manages for the project or the user, else by hand."""
+    t, cwd = Path(target).resolve(), Path.cwd().resolve()
+    try:
+        home = Path.home()
+    except RuntimeError:
+        home = None
+    if t == setup.target(agent, cwd, home, False).resolve():
+        return f"To remove any rewindagents hook from it: {invocation()} init --undo --agent {agent}"
+    g = setup.target(agent, cwd, home, True)
+    if g is not None and t == g.resolve():
+        return f"To remove any rewindagents hook from it: {invocation()} init --undo --global --agent {agent}"
+    return "To remove it, delete that entry from the file."
+
+
 def invocation() -> str:
     """How the user runs us: the console command once installed, the module from a clone."""
     return hook.invocation()
@@ -332,7 +358,17 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
         except ValueError as e:
             print(f"rewindagents: nothing removed: {e}; fix the file or move it aside", file=sys.stderr)
             return 1
-        print(f"removed from {target}" if changed else f"not installed in {target}; left unchanged")
+        if changed:
+            print(f"removed from {target}")
+            return 0
+        others = _other_hooks(a.agent, target)
+        if others:
+            # `uninstall` removes only the exact command this install writes; one from another Python (a deleted
+            # venv, a clone) is still a rewindagents hook, and "not installed" would read as "nothing to do".
+            print(f"rewindagents: {target} holds another rewindagents hook ({others[0]}), not the one this install "
+                  f"writes; left unchanged. {_remove_any_hook(a.agent, target)}", file=sys.stderr)
+            return 1
+        print(f"not installed in {target}; left unchanged")
         return 0
     if a.cmd == "init":
         if a.undo:
