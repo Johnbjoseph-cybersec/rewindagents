@@ -7,6 +7,36 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 
 ## [Unreleased]
 
+### Added
+- `blame FILE` / `blame FILE:LINE`: which recorded step wrote each line (or `before` the session, or `by hand`
+  after it), with the commands to see that step (`replay --step N --diff`) and take it back alone
+  (`revert N`). Rebuilt from the stored copies; a version an `undo` or `rewind` restored keeps its original
+  authors. Tests: `tests/test_blame.py`.
+- `undo [N]` / `undo --all`: take back the agent's last change (or last N) with no step number to work out.
+  It counts only steps that changed a file, from where the files are now, so a repeated `undo` walks back
+  through the agent's work instead of undoing the previous undo.
+- `redo`: reverse the last `undo`, `rewind` or `rewind-to`.
+- `mark NAME`, `marks`, `unmark NAME`, `rewind-to NAME`: named bookmarks in time, kept in
+  `.rewindagents/marks.json`.
+- `history FILE`: one file's timeline -- each step that created, modified or deleted it.
+- `guard PATTERN...`, `guard --check`, `unguard PATTERN`: protected files (`.env`, `secrets/`, `*.pem`). The
+  hook still never blocks; on a guarded change Claude Code shows the user a warning (`systemMessage`) and tells
+  the agent (`additionalContext`); other agents get it on stderr, their stdout reply unchanged.
+- `undo --only FILE` now takes back the agent's last change to that file (it used to count the last change
+  overall, then restrict it to the file).
+- All of these go through the same rewind checks (a hand edit is refused without `--force`; `--dry-run`).
+  Tests: `tests/test_undo.py`, `tests/test_marks.py`, `tests/test_history.py`, `tests/test_guard.py`.
+
+### Changed
+- `history` names files relative to the project in each step's summary.
+
+### Fixed
+- After an editable install (`pip install -e .`) the next-step hints in `summary`, `revert`, `rewind`, `status`
+  and `init` said `python3 -m rewindagents ...`, as if running from a bare clone. Run from a venv that is not
+  activated, that command fails with "No module named rewindagents", including the "undo it with" line after a
+  revert. They now name the `rewindagents` command pip wrote, found from the install's own `direct_url.json`
+  record for this source tree (PEP 610).
+
 ## [1.2.0] - 2026-11-18
 
 The full test suite passes on Windows CI, five agent hooks are verified in live sessions on macOS, and Windows

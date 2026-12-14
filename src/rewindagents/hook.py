@@ -303,18 +303,48 @@ def run(stdin=None, agent: str = agents.DEFAULT) -> int:
     (Cursor: `{"permission": "allow"}` before a call, `{}` after one; the same allow if the input could not
     be read, so a broken payload still never turns into a block. Gemini CLI: `{}` always)."""
     event = "unknown"
+    found: list = []
+    payload = None
     try:
         payload = _clean(json.loads(_read(stdin)))
         if not isinstance(payload, dict):
             raise ValueError("hook input is not a JSON object")
         event = agents.normalize(payload)["event"]
-        handle(payload, agent)
+        rec = handle(payload, agent)
+        if event == "post":
+            found = _guarded(payload, rec)
     except Exception as e:  # never let a recording failure reach the agent as a block
         print(f"rewindagents hook: not recorded: {e}", file=sys.stderr)
     reply = agents.AGENTS[agent].reply.get(event, agents.AGENTS[agent].reply.get("unknown", ""))
+    if found:
+        from . import guard
+        msg = guard.warning(found)
+        if not reply and agent == "claude":
+            # Claude Code shows systemMessage to the user; additionalContext reaches the agent. Neither blocks.
+            out: dict[str, Any] = {"systemMessage": msg}
+            if payload.get("hook_event_name") == "PostToolUse":
+                out["hookSpecificOutput"] = {"hookEventName": "PostToolUse",
+                                             "additionalContext": guard.agent_note(found)}
+            reply = json.dumps(out)
+        else:
+            print(msg, file=sys.stderr)   # the other agents' stdout reply is fixed by their docs
     if reply:
         _write_reply_line(reply)
     return 0
+
+
+def _guarded(payload: dict, rec: dict) -> list:
+    """(relative path, pattern) for each guarded file this post record says the call changed; [] when the
+    project guards nothing (the common case costs one stat) or anything goes wrong."""
+    try:
+        from . import guard
+        root = project.root_for(agents.normalize(payload)["cwd"])
+        if not (root / ".rewindagents" / "guard.json").is_file():
+            return []
+        return guard.hits(root, guard.record_paths(rec))
+    except Exception as e:   # a guard check must never cost the recording or block the agent
+        print(f"rewindagents hook: guard check skipped: {e}", file=sys.stderr)
+        return []
 
 
 def _write_reply_line(reply: str) -> None:
@@ -346,6 +376,60 @@ def installed() -> bool:
     if hasattr(site, "getusersitepackages"):
         dirs.append(site.getusersitepackages())
     return any(here.is_relative_to(Path(d).resolve()) for d in dirs if d)
+
+
+def editable() -> bool:
+    """True when this source tree is `pip install -e`'d into this interpreter: the files stay in the clone
+    (so installed() is False), yet `pip` wrote the `rewindagents` console command and a .pth that makes the
+    package importable without PYTHONPATH.
+
+    Read from the install's own record, not from sys.path: pip writes `direct_url.json` (PEP 610) into the
+    site-packages dist-info with `"dir_info": {"editable": true}` and the clone's file URL. Only a record that
+    points at this very tree counts, so an editable install of some other checkout does not.
+    """
+    root = Path(__file__).resolve().parent.parent.parent      # <root>/src/rewindagents/hook.py
+    dirs = list(site.getsitepackages()) if hasattr(site, "getsitepackages") else []
+    if hasattr(site, "getusersitepackages"):
+        dirs.append(site.getusersitepackages())
+    for d in dirs:
+        for info in Path(d).glob("rewindagents-*.dist-info") if d else ():
+            try:
+                rec = json.loads((info / "direct_url.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(rec, dict) or not isinstance(rec.get("dir_info"), dict) \
+                    or not rec["dir_info"].get("editable"):
+                continue
+            path = _file_url_path(rec.get("url"))
+            try:
+                if path is not None and path.resolve() == root:
+                    return True
+            except (OSError, ValueError):
+                continue
+    return False
+
+
+def _file_url_path(url) -> Path | None:
+    """The local path a `file://` URL names (pip writes `file:///home/u/clone`, `file:///C:/Users/u/clone`),
+    else None. Decoded here rather than with urllib: the package imports no network module at all."""
+    if not isinstance(url, str) or not url.startswith("file://"):
+        return None
+    host, sep, rest = url[len("file://"):].partition("/")
+    if not sep or host not in ("", "localhost"):
+        return None
+    import re      # here, not at the top: the hook's start imports no `re` (see test_hook_fast_path)
+    raw = re.sub(rb"%([0-9A-Fa-f]{2})", lambda m: bytes([int(m[1], 16)]), ("/" + rest).encode("utf-8"))
+    path = raw.decode("utf-8", "surrogateescape")
+    return Path(path[1:] if re.match(r"/[A-Za-z]:", path) else path)
+
+
+def invocation() -> str:
+    """How the user runs us, as printed in every next-step hint: the `rewindagents` console command once pip
+    has written it (a regular install, pipx, or an editable `pip install -e .`), else the module from a clone.
+
+    An editable install used to be taken for a bare clone, so its hints said `python3 -m rewindagents ...`,
+    which fails with "No module named rewindagents" whenever `python3` is not the venv's interpreter."""
+    return "rewindagents" if installed() or editable() else "python3 -m rewindagents"
 
 
 class EphemeralPython(ValueError):
