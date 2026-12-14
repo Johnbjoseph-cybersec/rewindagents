@@ -399,16 +399,33 @@ def status(global_: bool = False, root: Path | None = None, home: Path | None = 
         home = Path(home)
     out = out or sys.stdout
     run = hook.invocation()
-    bad, shown, hooked, failing, partial, unprobed, unreadable = 0, 0, 0, 0, 0, 0, []
-    for name in agents.AGENTS:
-        if global_ and home is None:
+    bad, shown, hooked, failing, partial, unprobed, unreadable, from_home = 0, 0, 0, 0, 0, 0, [], 0
+
+    def files():
+        for name in agents.AGENTS:
+            yield name, global_
+        # A project with no agent config of its own is served by a user-level (--global) hook, if there is one:
+        # show those files rather than advise `init`, which would add a second hook in the project.
+        if not global_ and not shown and home is not None:
+            for name in agents.AGENTS:
+                yield name, True
+    for name, g in files():
+        if g and home is None:
             continue   # cannot find a user config file without a home directory to look in
-        t = target(name, root, home, global_)
+        t = target(name, root, home, g)
         if not t.is_file():
             continue
+        if g and not global_:   # a user config is shown here only when it holds a rewindagents hook
+            try:
+                if not any(hook.ours(c) for cmds in agents.commands_in(agents.AGENTS[name], t).values()
+                           for c in cmds):
+                    continue
+            except (ValueError, OSError, AttributeError, TypeError, KeyError):
+                continue
         shown += 1
-        where = t.relative_to(home if global_ else root).as_posix()
-        where = ("~/" if global_ else "") + where
+        from_home += g and not global_
+        where = t.relative_to(home if g else root).as_posix()
+        where = ("~/" if g else "") + where
         st, detail = state(name, t, hook.hook_command(name))
         if st == "stale":
             bad += 1
@@ -438,23 +455,25 @@ def status(global_: bool = False, root: Path | None = None, home: Path | None = 
                 bad += 1
                 failing += 1
                 line, why = "FAILING", failed
+        if g and not global_:
+            why = "global" + (f"; {why}" if why else "")
         print((f"  {name:<8} {line:<8} {where}" + (f"  ({why})" if why else "")).rstrip(), file=out)
+    gflag = " --global" if global_ or from_home else ""
     if not shown:
         print(f"No agent config file {'in your home directory' if global_ else 'in this project'}. "
               f"To add the hook: {run} init", file=out)
     if partial:
         print(f"A PARTIAL hook misses some steps (such as a shell command that fails), so they cannot be undone. "
-              f"Fix: {run} init --yes" + (" --global" if global_ else ""), file=out)
+              f"Fix: {run} init --yes{gflag}", file=out)
     if unreadable:
         # init --yes refuses the same file ("cannot read it"), so that alone is no fix: the file must change first
         print(f"{', '.join(unreadable)} cannot be read: fix {'its' if len(unreadable) == 1 else 'their'} JSON "
-              f"(the error above gives line and column) or move it aside, then: {run} init --yes"
-              + (" --global" if global_ else ""), file=out)
+              f"(the error above gives line and column) or move it aside, then: {run} init --yes{gflag}", file=out)
     if bad > failing + partial + len(unreadable):
-        print(f"A stale hook records nothing. Fix: {run} init --yes" + (" --global" if global_ else ""), file=out)
+        print(f"A stale hook records nothing. Fix: {run} init --yes{gflag}", file=out)
     if failing:
         print(f"A FAILING hook records nothing, and your agent does not show its error. Reinstall rewindagents "
-              f"(pipx install --force ...), then: {run} init --yes" + (" --global" if global_ else ""), file=out)
+              f"(pipx install --force ...), then: {run} init --yes{gflag}", file=out)
     if not bad and hooked > unprobed and probe and os.name == "posix":
         print("Recording works: each hook above ran once in a scratch folder and wrote a record"
               + (", except those marked not tested." if unprobed else "."), file=out)

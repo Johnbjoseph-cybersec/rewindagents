@@ -31,6 +31,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- After `init --global`, `status` in a project said "No agent config file in this project. To add the hook:
+  rewindagents init", and following that added a second, project-level hook. When the project has no agent config
+  of its own, `status` now also checks the user configs and shows each one that holds a rewindagents hook, marked
+  `(global)` (for example `claude ok ~/.claude/settings.json (global)`), with `--global` in any fix it suggests.
 - `guard /abs/path/.env` or `guard ../.env` stored the pattern as typed, but the hook compares paths relative
   to the project root, so it never matched and `guard --check` said nothing was changed. Such a pattern is now
   taken from the current directory and stored root-relative; a path outside the project or an empty pattern is
