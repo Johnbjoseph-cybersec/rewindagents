@@ -141,6 +141,25 @@ class TestUndo(unittest.TestCase):
         self.assertTrue((self.d / "new.py").exists())
         self.assertTrue(verify(self.a.log)[0])
 
+    def test_a_second_redo_does_not_reverse_the_first(self):
+        # undo, redo, redo used to flip-flop: the second redo took the first redo for an undo and reversed it
+        self.undo()
+        self.assertEqual((self.d / "app.py").read_text(), "v2")
+        code, _, _ = self.redo()
+        self.assertEqual(code, 0)
+        self.assertEqual((self.d / "app.py").read_text(), "wrecked")
+        code, _, err = self.redo()
+        self.assertEqual(code, 1)
+        self.assertIn("nothing to redo -- the last undo was already redone", err)
+        self.assertEqual((self.d / "app.py").read_text(), "wrecked")       # unchanged
+        code, _, _ = self.undo()                                            # undo still works after a redo
+        self.assertEqual(code, 0)
+        self.assertEqual((self.d / "app.py").read_text(), "v2")
+        code, _, _ = self.redo()                                            # and that undo can be redone
+        self.assertEqual(code, 0)
+        self.assertEqual((self.d / "app.py").read_text(), "wrecked")
+        self.assertTrue(verify(self.a.log)[0])
+
     def test_redo_with_nothing_to_redo_exits_one(self):
         code, _, err = self.redo()
         self.assertEqual(code, 1)
