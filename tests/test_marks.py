@@ -128,6 +128,33 @@ class TestMarks(unittest.TestCase):
             code, _, err = cli("--log", str(log), "mark", "x")
             self.assertEqual(code, 2)
 
+    def test_a_damaged_marks_file_is_never_overwritten(self):
+        cli(*self.L(), "mark", "first")
+        cli(*self.L(), "mark", "second")
+        f = self.d / ".rewindagents" / "marks.json"
+        f.write_bytes(f.read_bytes()[:-3])                   # torn: both marks are still in the bytes
+        damaged = f.read_bytes()
+        code, _, err = cli(*self.L(), "mark", "third")
+        self.assertEqual(code, 1)
+        self.assertIn("marks.json", err)
+        self.assertIn("nothing was changed", err)
+        self.assertEqual(f.read_bytes(), damaged)            # not replaced by a file holding only 'third'
+        self.assertEqual(cli(*self.L(), "unmark", "first")[0], 1)
+        self.assertEqual(f.read_bytes(), damaged)
+        code, out, err = cli(*self.L(), "marks")               # not "no marks yet"
+        self.assertEqual(code, 1)
+        self.assertNotIn("no marks yet", out)
+        self.assertIn("marks.json", err)
+        code, _, err = cli(*self.L(), "rewind-to", "first")
+        self.assertEqual(code, 1)
+        self.assertIn("marks.json", err)
+
+    def test_status_warns_about_a_damaged_marks_file(self):
+        (self.d / ".rewindagents" / "marks.json").write_text("[1, 2")
+        code, out, _ = cli(*self.L(), "status")
+        self.assertEqual(code, 1)
+        self.assertIn("marks.json", out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,6 +31,11 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- A damaged `.rewindagents/marks.json` or `guard.json` (bad JSON, wrong shape) read as empty, so the next `mark`
+  or `guard` wrote a fresh file over the marks or patterns still in it, and `guard` said "nothing guarded yet"
+  while the hook had stopped guarding. Every `mark`/`marks`/`unmark`/`rewind-to` and `guard`/`unguard`/`guard
+  --check` now refuses with exit 1, names the file and changes nothing; `status` prints a WARNING line and exits
+  1. The hook still never fails a tool call on it. Tests: `tests/test_marks.py`, `tests/test_guard.py`.
 - After an editable install (`pip install -e .`) the next-step hints in `summary`, `revert`, `rewind`, `status`
   and `init` said `python3 -m rewindagents ...`, as if running from a bare clone. Run from a venv that is not
   activated, that command fails with "No module named rewindagents", including the "undo it with" line after a

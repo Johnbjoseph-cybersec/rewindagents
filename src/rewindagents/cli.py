@@ -272,8 +272,10 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
         if not explicit_log and Path(a.log) != here:     # found in a parent directory: that is the project
             root = rewind.project_root(a.log)
             print(f"project: {root}")
-            return setup.status(global_=a.global_, root=root)
-        return setup.status(global_=a.global_, log_path=a.log)
+            code = setup.status(global_=a.global_, root=root)
+        else:
+            code = setup.status(global_=a.global_, log_path=a.log)
+        return max(code, _damaged_side_files(a.log))
     if a.cmd == "uninstall":
         target = a.settings or agents.config_path(agents.AGENTS[a.agent])
         changed = hook.uninstall(target, agent=a.agent)
@@ -557,9 +559,25 @@ def _undo_report(p: dict, cmd: str, human: str, dry_run: bool, root) -> None:
         print(f"  note: the log has a torn write ({p['torn']}); some changes may not have been put back")
 
 
+def _damaged_side_files(log_path: str) -> int:
+    """`status`: warn about a marks.json or guard.json that cannot be read. The hook treats a damaged guard file as
+    no guards (it never fails a tool call), so without this line guarding stops with no word. 1 if any."""
+    from . import guard, marks
+    found = [w for w in (guard.damaged(rewind.project_root(log_path)), marks.damaged(log_path)) if w]
+    for why in found:
+        print(f"WARNING {why}; fix it or move it aside (while guard.json is damaged the hook guards nothing)")
+    return 1 if found else 0
+
+
 def _guard(a: argparse.Namespace) -> int:
     from . import guard
     root = rewind.project_root(a.log)
+    why = guard.damaged(root)
+    if why:   # refuse every guard command: a write would replace the patterns still in the file, and a listing
+        #       or --check saying "nothing guarded" would hide that the hook now checks none of them
+        print(f"rewindagents: {why}; nothing was changed, and until it is fixed the hook guards nothing. Fix "
+              f"the file, or move it aside and run `{invocation()} guard PATTERN...` again", file=sys.stderr)
+        return 1
     if a.cmd == "unguard":
         if not guard.remove(root, a.pattern):
             have = ", ".join(guard.load(root)) or "none"
@@ -677,6 +695,11 @@ def _history(a: argparse.Namespace) -> int:
 def _marks(a: argparse.Namespace) -> int:
     """`mark` / `marks` / `unmark` / `rewind-to`: bookmarks in time over the same rewind machinery."""
     from . import marks
+    why = marks.damaged(a.log)
+    if why:            # refuse every mark command: a write would replace marks that are still in the file
+        print(f"rewindagents: {why}; nothing was changed. Fix the file, or move it aside to start with no marks, "
+              f"then run this again", file=sys.stderr)
+        return 1
     if a.cmd == "mark":
         try:
             m = marks.set_mark(a.log, a.name, getattr(a, "session", None))
