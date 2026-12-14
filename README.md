@@ -536,8 +536,10 @@ done or does not check out (a file a rewind could not put back or refused to ove
 verify); 2 when it could not run as asked: an option it cannot parse or combine, a step number the session
 does not have, or no log yet. A step number the session does not have is a bad argument in `replay --step`,
 `rewind`, `diff`, `branch` and `fork` alike: exit 2, and the message gives the numbers the session has. A name that
-matches nothing (an unknown or ambiguous `--session`, a run `compare` cannot find), a `fork --name` that is
-not valid or already taken, or a `fork --dir` inside the project exits 1, and the message says why. `rewindagents --help` says this too.
+matches nothing (an unknown or ambiguous `--session`, a run `compare` cannot find, a mark `rewind-to` or
+`unmark` cannot find), a `fork --name` that is not valid or already taken, or a `fork --dir` inside the project
+exits 1, and the message says why. An option value it cannot use (`gc --drop-pending-older-than` under 1 day, a
+`mark` name that is not valid) is a bad argument: exit 2. `rewindagents --help` says this too.
 
 ## Fork a step, compare the runs
 

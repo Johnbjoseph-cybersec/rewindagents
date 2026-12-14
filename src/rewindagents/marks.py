@@ -27,6 +27,10 @@ class DamagedError(MarkError):
     """marks.json exists but cannot be read as marks: refuse to write over it (it may hold every mark)."""
 
 
+class UnknownMark(MarkError):
+    """A name that matches no mark: exit 1, like any other name that matches nothing (README exit codes)."""
+
+
 def _store(log_path: str | Path) -> Path:
     return rewind.project_root(log_path) / ".rewindagents" / "marks.json"
 
@@ -100,7 +104,7 @@ def get(log_path: str | Path, name: str) -> dict:
     data = load(log_path, strict=True)
     if name not in data:
         have = ", ".join(sorted(data)) or "none yet"
-        raise MarkError(f"no mark named '{name}' (marks: {have})")
+        raise UnknownMark(f"no mark named '{name}' (marks: {have})")
     return data[name]
 
 
@@ -123,7 +127,7 @@ def remove(log_path: str | Path, name: str) -> None:
     data = load(log_path, strict=True)
     if name not in data:
         have = ", ".join(sorted(data)) or "none yet"
-        raise MarkError(f"no mark named '{name}' (marks: {have})")
+        raise UnknownMark(f"no mark named '{name}' (marks: {have})")
     del data[name]
     _save(log_path, data)
 

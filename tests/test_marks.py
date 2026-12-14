@@ -92,10 +92,11 @@ class TestMarks(unittest.TestCase):
         self.assertNotIn("one ", out)
         self.assertIn("two", out)
 
-    def test_rewind_to_unknown_mark_exits_two_and_lists_marks(self):
+    def test_rewind_to_unknown_mark_exits_one_and_lists_marks(self):
+        # README exit codes: a name that matches nothing exits 1 (2 is for what cannot be parsed)
         cli(*self.L(), "mark", "real")
         code, _, err = cli(*self.L(), "rewind-to", "typo")
-        self.assertEqual(code, 2)
+        self.assertEqual(code, 1)
         self.assertIn("no mark named 'typo'", err)
         self.assertIn("real", err)
 

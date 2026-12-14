@@ -32,6 +32,9 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   Tests: `tests/test_undo.py`, `tests/test_marks.py`, `tests/test_history.py`, `tests/test_guard.py`.
 
 ### Changed
+- Behaviour change to a released exit code (README "Stability"): `gc --drop-pending-older-than DAYS` with DAYS
+  under 1 now exits 2 instead of 1, as the README exit codes say for a value the command cannot use ("could not
+  run as asked"); nothing is deleted, as before. Scripts that tested for 1 there should test for 2.
 - `history` names files relative to the project in each step's summary.
 - CI also runs the test suite on Linux with Python 3.10 (the floor `pyproject.toml` declares) and the newest 3.x,
   through `actions/setup-python` pinned to a commit SHA like the other actions. The three existing rows (and their
@@ -86,6 +89,9 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   such a file with no hash, which history took for an absent file); a big file the agent created read the same.
   They now read `changed (too big to checkpoint)` and `created (too big to checkpoint)`. Tests:
   `tests/test_history.py`.
+- `rewind-to NAME` and `unmark NAME` with a name that matches no mark exit 1 (was 2), like every other name that
+  matches nothing. An invalid `mark` name still exits 2. Tests: `tests/test_exit_codes.py`, `tests/test_marks.py`,
+  `tests/test_gc.py`.
 - `rewind-to MARK` rewound only the session the mark was made in. Each new agent chat is a new session, so after
   "mark, then let the agent work" in a new chat it said "nothing to put back -- the files already match" and
   left every change. It now takes back every step recorded after the mark in any session (marks keep the log

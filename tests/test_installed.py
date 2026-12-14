@@ -190,7 +190,7 @@ class InstalledCommandTest(unittest.TestCase):
             r = self._run("gc", "--dry-run", cwd=proj)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("    3.0 days old  Bash: make build\n", r.stdout)
-            self.assertEqual(self._run("gc", "--drop-pending-older-than", "0.5", cwd=proj).returncode, 1)
+            self.assertEqual(self._run("gc", "--drop-pending-older-than", "0.5", cwd=proj).returncode, 2)
             r = self._run("gc", "--drop-pending-older-than", "2", cwd=proj)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("dropped 1 pending scan(s) older than 2 days:", r.stdout)

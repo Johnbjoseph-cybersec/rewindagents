@@ -252,7 +252,7 @@ class TestGcCli(unittest.TestCase):
             a.bash("sed -i s/1/2/ app.py", post=False)
             (scan,) = Path(d, ".rewindagents", "pending").glob("*.json")
             code, _, err = cli("--log", str(a.log), "gc", "--drop-pending-older-than", "0.5")
-            self.assertEqual(code, 1)
+            self.assertEqual(code, 2)      # a value it cannot use: could not run as asked (README exit codes)
             self.assertIn("never dropped", err)
             old = time.time() - 3 * 86400
             os.utime(scan, (old, old))

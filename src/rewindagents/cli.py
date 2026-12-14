@@ -372,6 +372,12 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
         print(f"  next: cd {d['dir']} and let any agent (or you) continue; then, back here: {invocation()} compare")
         return 0
     if a.cmd == "gc":
+        days = a.drop_pending_older_than
+        if days is not None and not days >= gc.MIN_DROP_DAYS:       # `not >=` also catches nan
+            print(f"rewindagents: --drop-pending-older-than must be at least {gc.MIN_DROP_DAYS:g}: pending scans "
+                  f"younger than {gc.MIN_DROP_DAYS:g} day are never dropped (got {days:g}); nothing deleted",
+                  file=sys.stderr)
+            return 2
         try:
             d = gc.gc(a.log, dry_run=a.dry_run, drop_older_than=a.drop_pending_older_than)
         except gc.GcError as e:
@@ -851,7 +857,7 @@ def _marks(a: argparse.Namespace) -> int:
             marks.remove(a.log, a.name)
         except marks.MarkError as e:
             print(f"rewindagents: {e}", file=sys.stderr)
-            return 2
+            return 1 if isinstance(e, marks.UnknownMark) else 2
         print(f"removed mark '{a.name}'")
         return 0
     if a.cmd == "marks":
@@ -871,7 +877,7 @@ def _marks(a: argparse.Namespace) -> int:
         m = marks.get(a.log, a.name)
     except marks.MarkError as e:
         print(f"rewindagents: {e}", file=sys.stderr)
-        return 2
+        return 1 if isinstance(e, marks.UnknownMark) else 2
     root = rewind.project_root(a.log)
     try:
         p = rewind.rewind_since(a.log, marks.seq_of(a.log, m), m["session"], m["step"], dry_run=a.dry_run,
