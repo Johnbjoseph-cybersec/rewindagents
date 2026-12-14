@@ -3,6 +3,8 @@ needs -- `undo` takes back the agent's last change, `undo N` the last N, repeate
 the agent's work (never flip-flops with its own records), a Read/test-run in between is skipped, `redo`
 reverses it, and a hand edit is protected."""
 import io
+import re
+import shlex
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -53,6 +55,14 @@ def cli(*args):
     with redirect_stdout(out), redirect_stderr(err):
         code = main(list(args))
     return code, out.getvalue(), err.getvalue()
+
+
+def preview_hint(out):
+    """The arguments of the command a dry run says to run for real (`run `...` without --dry-run`)."""
+    m = re.search(r"run `([^`]+)` without --dry-run", out)
+    assert m, f"no run-it-for-real hint in:\n{out}"
+    words = shlex.split(m.group(1))
+    return words[words.index("rewindagents") + 1:]     # drop `rewindagents` / `python3 -m rewindagents`
 
 
 class TestUndo(unittest.TestCase):
@@ -159,6 +169,37 @@ class TestUndo(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertFalse((self.d / "new.py").exists())
         self.assertEqual((self.d / "app.py").read_text(), "wrecked")   # app.py left alone
+
+    def test_preview_hint_keeps_every_argument(self):
+        # `undo 2 -n` used to say "run `rewindagents undo` without --dry-run", which undoes only ONE change.
+        # The hint, run as printed, must do exactly what the preview showed.
+        for extra in (("2",), ("--all",), ("--only", str(self.d / "new.py")), ("--session", "s1", "3")):
+            with self.subTest(extra=extra):
+                code, preview, _ = self.undo(*extra, "-n")
+                self.assertEqual(code, 0)
+                again = preview_hint(preview)
+                self.assertEqual(cli(*again, "-n")[1], preview)        # same plan, word for word
+
+    def test_preview_hint_run_as_printed_does_what_the_preview_showed(self):
+        _, preview, _ = self.undo("2", "-n")
+        self.assertIn("would put back 2 files", preview)
+        code, _, _ = cli(*preview_hint(preview))
+        self.assertEqual(code, 0)
+        self.assertEqual((self.d / "app.py").read_text(), "v2")       # step 4 taken back
+        self.assertFalse((self.d / "new.py").exists())                # and step 3, as previewed
+
+    def test_preview_hint_quotes_a_path_with_a_space(self):
+        self.a.write("my notes.txt", "agent text")
+        _, preview, _ = self.undo("--only", str(self.d / "my notes.txt"), "-n")
+        self.assertEqual(preview_hint(preview)[-2:], ["--only", str(self.d / "my notes.txt")])
+
+    def test_redo_preview_hint_keeps_session_and_force(self):
+        self.undo()
+        code, preview, _ = self.redo("--session", "s1", "-n")
+        self.assertEqual(code, 0)
+        again = preview_hint(preview)
+        self.assertIn("--session", again)
+        self.assertEqual(cli(*again, "-n")[1], preview)
 
     def test_nothing_recorded_yet_exits_one(self):
         with TemporaryDirectory() as d:

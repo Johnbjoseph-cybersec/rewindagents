@@ -1,6 +1,8 @@
 """Marks: bookmarks in time. `mark NAME` labels the current point; `rewind-to NAME` jumps back to it with
 every `rewind` safety check; `marks`/`unmark` manage them. Proven through the real hook."""
 import io
+import re
+import shlex
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -119,6 +121,23 @@ class TestMarks(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("refused", err)
         self.assertEqual((self.d / "app.py").read_text(), "my own edit")
+
+    def test_rewind_to_preview_hint_names_the_mark(self):
+        # it used to print "run `rewindagents rewind-to` without --dry-run", which is a parse error (no NAME)
+        cli(*self.L(), "mark", "pin")
+        self.a.write("app.py", "changed")
+        self.a.write("other.py", "new")
+        code, preview, _ = cli(*self.L(), "rewind-to", "pin", "--only", str(self.d / "app.py"), "-n")
+        self.assertEqual(code, 0)
+        m = re.search(r"run `([^`]+)` without --dry-run", preview)
+        self.assertTrue(m, preview)
+        words = shlex.split(m.group(1))
+        again = words[words.index("rewindagents") + 1:]
+        self.assertEqual(cli(*again, "-n")[1], preview)
+        code, _, _ = cli(*again)
+        self.assertEqual(code, 0)
+        self.assertEqual((self.d / "app.py").read_text(), "safe")
+        self.assertTrue((self.d / "other.py").exists())               # --only kept
 
     def test_mark_with_nothing_recorded_exits_two(self):
         with TemporaryDirectory() as d:
