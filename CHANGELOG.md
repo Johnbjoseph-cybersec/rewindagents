@@ -31,6 +31,10 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- A second `redo` reversed the first one (undo, redo, redo put the files back to the undone state, still
+  labelled "redo the last undo"), because a redo's own record looked like an undo. A redo is now recorded with
+  `redo: true`; `redo` right after a redo says `nothing to redo -- the last undo was already redone` and exits 1.
+  Older logs read as before. Tests: `tests/test_undo.py`.
 - `init --undo` deleted any agent config left holding only `{}` after the hook came out, including one you had
   before `init` and one git tracks (`git status` then showed it deleted). `init` now records the config files it
   creates (`.rewindagents/init.json`, kept out of git), and `init --undo` deletes only those; a file that was

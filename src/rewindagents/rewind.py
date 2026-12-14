@@ -154,6 +154,8 @@ def steps_from(recs: list[dict]) -> list[dict]:
             s["branch"] = args["branch"]
         if args.get("revert") is not None:
             s["reverted"] = args["revert"]
+        if args.get("redo") is True:
+            s["redo"] = True
         if r.get("event") != "pre" and isinstance(args.get("after"), list):
             s["after"] = args["after"]                        # a rewind's own record: what it left
         if isinstance(args.get("bash_scan"), dict) and "skipped" in args["bash_scan"]:
@@ -199,8 +201,11 @@ def undo_target(all_steps: list[dict], count: int) -> int:
 
 def redo_target(all_steps: list[dict]) -> int | None:
     """The step to rewind to in order to reverse the most recent undo/rewind, or None when the last
-    recorded step is not one (nothing to redo)."""
-    if all_steps and _is_control(all_steps[-1]) and all_steps[-1].get("to_step") is not None:
+    recorded step is not one (nothing to redo). A redo's own record is not an undo to reverse: without that
+    check a second `redo` undid the first, flip-flopping. Logs from before redo records were marked read
+    as before (their redo records look like any rewind)."""
+    if all_steps and _is_control(all_steps[-1]) and all_steps[-1].get("to_step") is not None \
+            and not all_steps[-1].get("redo"):
         return all_steps[-1]["step"] - 1
     return None
 
@@ -587,9 +592,10 @@ def refuse_drift(p: dict, log_path: str | Path) -> None:
 
 
 def rewind(log_path: str | Path, n: int, session: str | None = None, dry_run: bool = False,
-           only: list[str | Path] | None = None, force: bool = False) -> dict:
+           only: list[str | Path] | None = None, force: bool = False, redo: bool = False) -> dict:
     """Put files back as they were right after step n (all of them, or just `only`). See plan().
-    Refuses (DriftError) when that would overwrite later changes (p["drift"]), unless force or dry_run."""
+    Refuses (DriftError) when that would overwrite later changes (p["drift"]), unless force or dry_run.
+    redo=True marks the record as a `redo` (see redo_target), so a second redo does not reverse the first."""
     p = plan(log_path, n, session, only)
     if only and len(p["unmatched"]) == len(only):
         raise RewindError(f"no step after step {n} changed {', '.join(map(str, only))}; nothing to put back "
@@ -597,7 +603,7 @@ def rewind(log_path: str | Path, n: int, session: str | None = None, dry_run: bo
     if not dry_run and not force:
         refuse_drift(p, log_path)
     if not dry_run:
-        p["record"] = _apply(log_path, p, "rewind")["seq"]
+        p["record"] = _apply(log_path, p, "rewind", {"redo": True} if redo else None)["seq"]
     return p
 
 

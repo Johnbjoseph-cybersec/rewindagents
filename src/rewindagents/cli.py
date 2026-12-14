@@ -552,8 +552,11 @@ def _undo_redo(a: argparse.Namespace) -> int:
     if a.cmd == "redo":
         target = rewind.redo_target(all_steps)
         if target is None:
-            print(f"rewindagents: nothing to redo -- the last recorded step is not an undo to reverse "
-                  f"(`{invocation()} replay` shows the timeline)", file=sys.stderr)
+            last = all_steps[-1] if all_steps else {}
+            why = ("the last undo was already redone" if last.get("redo")
+                   else "the last recorded step is not an undo to reverse")
+            print(f"rewindagents: nothing to redo -- {why} (`{invocation()} replay` shows the timeline)",
+                  file=sys.stderr)
             return 1
         human = "redo the last undo"
     else:
@@ -580,7 +583,7 @@ def _undo_redo(a: argparse.Namespace) -> int:
             human += f" to {', '.join(a.only)}"
     try:
         p = rewind.rewind(a.log, target, session, dry_run=a.dry_run,
-                          only=getattr(a, "only", None), force=a.force)
+                          only=getattr(a, "only", None), force=a.force, redo=a.cmd == "redo")
     except rewind.DriftError as e:
         _refused(e.plan, a)
         return 1
