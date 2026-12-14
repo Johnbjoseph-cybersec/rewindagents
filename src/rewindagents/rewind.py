@@ -294,6 +294,8 @@ def drift(log_path: str | Path, session: str, first_seq: dict[str, int],
     last step left). One entry per such file: path, sessions [(session, step)], outside (bool)."""
     if not first_seq:
         return []
+    # session None: the plan takes back every session's steps (rewind-to a mark), so only changes made outside
+    # any recorded step count as drift
     tl = all_steps if all_steps is not None else timeline(log_path)
     out = []
     for path_s, seq0 in first_seq.items():
@@ -305,7 +307,7 @@ def drift(log_path: str | Path, session: str, first_seq: dict[str, int],
             before = _before_of(st, path_s)
             if st["seq"] != seq0 and expect is not UNKNOWN and before is not UNKNOWN and before != expect:
                 outside = True
-            if st["session"] != session:
+            if session is not None and st["session"] != session:
                 others.append((st["session"], st["step"]))
             expect = _after_of(st, path_s)
         if expect is not UNKNOWN and sha_now(Path(path_s)) != expect:
@@ -330,18 +332,46 @@ def plan(log_path: str | Path, n: int, session: str | None = None,
     With `only`, the plan covers just those files (or the files under those directories); `p["unmatched"]`
     lists the `only` entries that no step after n changed, so they are already as they were at step n
     (as far as the log knows)."""
-    ok, _, msg, torn_only = log.check(log_path)
-    if not ok and not torn_only:
-        raise RewindError(f"log does not verify ({msg}); refusing to rewind from it")
+    torn = _verified(log_path)
     session = session or latest_session(log_path)
     all_steps = steps(log_path, session)
     if not 0 <= n <= len(all_steps):
         raise StepRangeError(range_message(n, session, len(all_steps)))
+    return _plan(log_path, all_steps[n:], session, n, len(all_steps), only, torn, drift_session=session)
+
+
+def plan_since(log_path: str | Path, seq: int, session: str, n: int,
+               only: list[str | Path] | None = None) -> dict:
+    """Plan to put files back as they were when record `seq` was the log's last: takes back every step of
+    every session recorded after it (each file to its first checkpoint after `seq`), so work done in a new
+    agent chat is covered too. Recorded, when applied, as one step of `session`, rewinding it to step `n` (the
+    point the mark names). p["sessions"]: the sessions whose steps the plan covers, in log order. Reads only."""
+    torn = _verified(log_path)
+    tl = timeline(log_path)
+    later = [s for s in tl if s["seq"] > seq]
+    p = _plan(log_path, later, session, n, len(steps(log_path, session)), only, torn, drift_session=None,
+              all_steps=tl)
+    p["sessions"] = list(dict.fromkeys(s["session"] for s in later))
+    return p
+
+
+def _verified(log_path: str | Path) -> str | None:
+    """Refuse a log that does not verify; return the torn-write message when one was cut off (else None)."""
+    ok, _, msg, torn_only = log.check(log_path)
+    if not ok and not torn_only:
+        raise RewindError(f"log does not verify ({msg}); refusing to rewind from it")
+    return None if ok else msg
+
+
+def _plan(log_path: str | Path, later: list[dict], session: str, n: int, count: int,
+          only: list[str | Path] | None, torn: str | None, drift_session: str | None,
+          all_steps: list[dict] | None = None) -> dict:
+    """The plan for taking back the steps in `later` (oldest first): see plan()."""
     root = project_root(log_path)
     objects = root / ".rewindagents" / "objects"
     first: dict[str, dict] = {}
     first_seq: dict[str, int] = {}
-    for s in all_steps[n:]:
+    for s in later:
         for cp in s["checkpoints"]:
             if cp["path"] not in first:
                 first[cp["path"]] = cp
@@ -358,17 +388,17 @@ def plan(log_path: str | Path, n: int, session: str | None = None,
                 matched.update(h)
         first = kept
         unmatched = [str(q) for i, q in enumerate(only) if i not in matched]
-    p: dict[str, Any] = {"session": session, "to_step": n, "steps": len(all_steps),
+    p: dict[str, Any] = {"session": session, "to_step": n, "steps": count,
                          "restore": [], "delete": [], "cannot": [], "modes": {},
                          # steps whose before/after scan did not finish: Bash, or any Codex/Cursor call that
                          # was scanned (see agents.scans), without a "changed" count from the post event
-                         "bash_uncovered": sum(1 for s in all_steps[n:] if (s["tool"] == "Bash" or s.get("scanned"))
+                         "bash_uncovered": sum(1 for s in later if (s["tool"] == "Bash" or s.get("scanned"))
                                                and "changed" not in (s.get("bash_scan") or {})),
                          # background commands whose after-scan may have run before they finished (bashscan.EARLY)
-                         "scan_early": sum(1 for s in all_steps[n:] if (s.get("bash_scan") or {}).get("early")),
+                         "scan_early": sum(1 for s in later if (s.get("bash_scan") or {}).get("early")),
                          "only": [str(q) for q in only] if only else None, "unmatched": unmatched,
                          # every record verifies, but a write was cut off: the call it recorded is not in the log
-                         "torn": None if ok else msg}
+                         "torn": torn}
     for path_s, cp in first.items():
         path = Path(path_s)
         if not _inside(path, root):
@@ -389,7 +419,7 @@ def plan(log_path: str | Path, n: int, session: str | None = None,
                     p["modes"][path_s] = cp["mode"]
     # only a file that is there now can lose bytes: restoring a file that is absent overwrites nothing
     touched = {path_s for path_s, _ in p["restore"] if Path(path_s).is_file()} | set(p["delete"])
-    p["drift"] = drift(log_path, session, {q: first_seq[q] for q in first_seq if q in touched})
+    p["drift"] = drift(log_path, drift_session, {q: first_seq[q] for q in first_seq if q in touched}, all_steps)
     return p
 
 
@@ -545,6 +575,21 @@ def rewind(log_path: str | Path, n: int, session: str | None = None, dry_run: bo
     p = plan(log_path, n, session, only)
     if only and len(p["unmatched"]) == len(only):
         raise RewindError(f"no step after step {n} changed {', '.join(map(str, only))}; nothing to put back "
+                          f"(`replay` lists the steps and their files)")
+    if not dry_run and not force:
+        refuse_drift(p, log_path)
+    if not dry_run:
+        p["record"] = _apply(log_path, p, "rewind")["seq"]
+    return p
+
+
+def rewind_since(log_path: str | Path, seq: int, session: str, n: int, dry_run: bool = False,
+                 only: list[str | Path] | None = None, force: bool = False) -> dict:
+    """Put files back as they were when record `seq` was the log's last, across every session (plan_since),
+    with the same checks as rewind(). `rewind-to MARK` uses it."""
+    p = plan_since(log_path, seq, session, n, only)
+    if only and len(p["unmatched"]) == len(only):
+        raise RewindError(f"no step after that point changed {', '.join(map(str, only))}; nothing to put back "
                           f"(`replay` lists the steps and their files)")
     if not dry_run and not force:
         refuse_drift(p, log_path)

@@ -31,6 +31,11 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- `rewind-to MARK` rewound only the session the mark was made in. Each new agent chat is a new session, so after
+  "mark, then let the agent work" in a new chat it said "nothing to put back -- the files already match" and
+  left every change. It now takes back every step recorded after the mark in any session (marks keep the log
+  position they were made at; older marks are placed by the log head they stored), with the same drift checks,
+  as one step that `redo` reverses. Tests: `tests/test_marks.py`.
 - `show` and the step lines of `sessions --grep` printed secrets (API keys, tokens) as recorded, while
   `replay` replaces them because terminal output gets pasted into issues and chats. Both now replace them by
   default, say on stderr how many, and take `--no-redact`. `--grep` still matches the recorded text.
