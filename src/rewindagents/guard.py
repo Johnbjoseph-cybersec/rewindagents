@@ -21,15 +21,38 @@ def _file(root: Path) -> Path:
     return Path(root) / ".rewindagents" / "guard.json"
 
 
-def load(root: Path) -> list[str]:
+class DamagedError(ValueError):
+    """guard.json exists but cannot be read as a list of patterns: refuse to write over it."""
+
+
+def damaged(root: Path) -> str | None:
+    """Why guard.json exists but cannot be used (bad JSON, not a list, unreadable), or None when it is fine or
+    absent. While it is damaged the hook guards nothing, so the CLI says so instead of 'nothing guarded'."""
+    f = _file(root)
+    if not f.exists():
+        return None
+    try:
+        data = json.loads(f.read_text())
+    except (ValueError, OSError) as e:
+        return f"{f}: cannot be read ({e})"
+    if not isinstance(data, list):
+        return f"{f}: is not a guard file (expected a list of patterns)"
+    return None
+
+
+def load(root: Path, strict: bool = False) -> list[str]:
+    """The guard patterns. A damaged file reads as none (the hook never fails on it), unless `strict`: then
+    DamagedError, so that `guard`/`unguard` do not write a fresh file over the patterns still in it."""
+    why = damaged(root)
+    if why:
+        if strict:
+            raise DamagedError(f"{why}; nothing was changed, and until it is fixed the hook guards nothing. "
+                               f"Fix the file, or move it aside to start again, then run this again")
+        return []
     f = _file(root)
     if not f.is_file():
         return []
-    try:
-        data = json.loads(f.read_text())
-    except (ValueError, OSError):
-        return []
-    return [p for p in data if isinstance(p, str)] if isinstance(data, list) else []
+    return [p for p in json.loads(f.read_text()) if isinstance(p, str)]
 
 
 def _save(root: Path, patterns: list[str]) -> None:
@@ -48,7 +71,7 @@ def normalize(pattern: str) -> str:
 
 
 def add(root: Path, patterns: list[str]) -> list[str]:
-    have = load(root)
+    have = load(root, strict=True)
     for p in map(normalize, patterns):
         if p and p not in have:
             have.append(p)
@@ -57,7 +80,7 @@ def add(root: Path, patterns: list[str]) -> list[str]:
 
 
 def remove(root: Path, pattern: str) -> bool:
-    have = load(root)
+    have = load(root, strict=True)
     p = normalize(pattern)
     if p not in have:
         return False

@@ -23,19 +23,42 @@ class MarkError(rewind.RewindError):
     pass
 
 
+class DamagedError(MarkError):
+    """marks.json exists but cannot be read as marks: refuse to write over it (it may hold every mark)."""
+
+
 def _store(log_path: str | Path) -> Path:
     return rewind.project_root(log_path) / ".rewindagents" / "marks.json"
 
 
-def load(log_path: str | Path) -> dict:
+def damaged(log_path: str | Path) -> str | None:
+    """Why marks.json exists but cannot be used (bad JSON, not an object, unreadable), or None when it is fine
+    or absent."""
     f = _store(log_path)
-    if not f.is_file():
-        return {}
+    if not f.exists():
+        return None
     try:
         data = json.loads(f.read_text())
-        return data if isinstance(data, dict) else {}
-    except (ValueError, OSError):
+    except (ValueError, OSError) as e:
+        return f"{f}: cannot be read ({e})"
+    if not isinstance(data, dict) or not all(
+            isinstance(m, dict) and isinstance(m.get("session"), str) and isinstance(m.get("step"), int)
+            for m in data.values()):
+        return f"{f}: is not a marks file (expected an object of name -> {{session, step}})"
+    return None
+
+
+def load(log_path: str | Path, strict: bool = False) -> dict:
+    """Every mark. A damaged file reads as no marks, unless `strict`: then DamagedError, so that nothing
+    writes a fresh file over marks that are still in it."""
+    why = damaged(log_path)
+    if why:
+        if strict:
+            raise DamagedError(f"{why}; nothing was changed. Fix the file, or move it aside to start with no "
+                               f"marks, then run this again")
         return {}
+    f = _store(log_path)
+    return json.loads(f.read_text()) if f.is_file() else {}
 
 
 def _save(log_path: str | Path, data: dict) -> None:
@@ -54,15 +77,15 @@ def set_mark(log_path: str | Path, name: str, session: str | None = None) -> dic
     session = session or rewind.latest_session(log_path)
     if session is None:
         raise MarkError("nothing is recorded yet, so there is no point to mark")
+    data = load(log_path, strict=True)
     step = len(rewind.steps(log_path, session))
-    data = load(log_path)
     data[name] = {"session": session, "step": step, "head": log.head(log_path), "created": time.time()}
     _save(log_path, data)
     return data[name]
 
 
 def get(log_path: str | Path, name: str) -> dict:
-    data = load(log_path)
+    data = load(log_path, strict=True)
     if name not in data:
         have = ", ".join(sorted(data)) or "none yet"
         raise MarkError(f"no mark named '{name}' (marks: {have})")
@@ -70,7 +93,7 @@ def get(log_path: str | Path, name: str) -> dict:
 
 
 def remove(log_path: str | Path, name: str) -> None:
-    data = load(log_path)
+    data = load(log_path, strict=True)
     if name not in data:
         raise MarkError(f"no mark named '{name}'")
     del data[name]

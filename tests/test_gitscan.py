@@ -169,6 +169,8 @@ class TestGitPath(GitCase):
         step, _ = self.run_cmd("mkdir -p node_modules/x __pycache__; echo 1 > node_modules/x/i.js; echo 2 > __pycache__/m.pyc")
         self.assertEqual(step["bash_scan"], {"changed": 0})
 
+    @unittest.skipIf(sys.platform == "win32", "NTFS has no mode bits: git sets core.fileMode=false there, so git "
+                     "does not list a chmod and neither can this path (docs/windows.md)")
     def test_chmod_alone_is_a_change_and_comes_back(self):
         step, before = self.run_cmd("chmod -x run.sh; chmod +x a.txt")
         self.assertEqual(self.names(step), ["a.txt", "run.sh"])

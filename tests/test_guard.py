@@ -135,6 +135,25 @@ class TestGuardHook(unittest.TestCase):
         self.assertEqual((code, out), (0, ""))
         self.assertEqual(len(self.pr.log.read_text().splitlines()), before + 2)
 
+    def test_a_damaged_guard_file_is_never_overwritten_and_is_reported(self):
+        f = self.pr.d / ".rewindagents" / "guard.json"
+        f.write_text('["sub/../.env", ')
+        damaged = f.read_bytes()
+        code, _, err = cli("--log", str(self.pr.log), "guard", "*.pem")
+        self.assertEqual(code, 1)
+        self.assertIn("guard.json", err)
+        self.assertEqual(f.read_bytes(), damaged)             # not replaced by a file holding only '*.pem'
+        self.assertEqual(cli("--log", str(self.pr.log), "unguard", ".env")[0], 1)
+        self.assertEqual(f.read_bytes(), damaged)
+        for args in ((), ("--check",)):                       # not "nothing guarded"
+            code, out, err = cli("--log", str(self.pr.log), "guard", *args)
+            self.assertEqual(code, 1)
+            self.assertNotIn("nothing guarded", out)
+            self.assertIn("hook guards nothing", err)
+        code, out, _ = cli("--log", str(self.pr.log), "status")
+        self.assertEqual(code, 1)
+        self.assertIn("guard.json", out)
+
 
 if __name__ == "__main__":
     unittest.main()
