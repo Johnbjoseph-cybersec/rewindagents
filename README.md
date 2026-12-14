@@ -62,9 +62,12 @@ rewindagents revert 7         # take back step 7 alone, keep every later step an
 rewindagents rewind 0         # put every file back as it was before the session's first step
 ```
 
-`rewind` and `revert` refuse, change nothing and exit 1 when they would overwrite a change made after the
-agent's step (your own edit, for example); the message names the file and the command that shows what would
-be lost. Every rewind is itself a step, so it can be undone, and it prints the command that undoes it.
+`rewind` refuses, changes nothing and exits 1 when it would overwrite a change made after the agent's step
+(your own edit, for example); the message names the file and the command that shows what would be lost.
+`revert` keeps later changes: it takes out step K's lines and leaves edits to other lines as they are, and it
+refuses (changes nothing, exit 1) only when a later change touched the same lines as step K or the lines right
+next to them. Each rewind and each revert is itself a step and prints the command that undoes it (`rewind` to
+the step before it); `redo` reverses an `undo` or a `rewind`, not a `revert`.
 
 The demo at the top is a real session: an agent's last two steps delete the tests and overwrite the config,
 `replay` lists the fourteen steps, `rewind 12` puts the files back.
