@@ -151,7 +151,8 @@ runs](#fork-a-step-compare-the-runs).
 ## Install
 
 Python 3.10 or newer (declared in `pyproject.toml`; tested on 3.15, macOS; the full suite also passed there on
-3.10, 3.11, 3.12, 3.13 and 3.14 on 2026-11-14). No dependencies beyond the
+3.10, 3.11, 3.12, 3.13 and 3.14 on 2026-11-14; CI runs it on every pull request on Linux with 3.10 and the
+newest 3.x). No dependencies beyond the
 standard library. From PyPI:
 
 ```sh
