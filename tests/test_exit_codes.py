@@ -61,6 +61,8 @@ class TestOutOfRange(unittest.TestCase):
             (("fork", "1", "--name", "bad name!", "--dir", dest), "not a run name"),
             (("fork", "1", "--name", "x", "--dir", str(root / "sub")), "inside the project"),
             (("compare", "zz"), "no run"),
+            (("rewind-to", "nope"), "no mark named 'nope'"),
+            (("unmark", "nope"), "no mark named 'nope'"),
         ]
         for args, says in cases:
             code, out, err = cli(*args)
@@ -68,11 +70,21 @@ class TestOutOfRange(unittest.TestCase):
             self.assertIn(says, err, args)
         self.assertEqual(self.log.read_bytes(), self.before)       # nothing recorded
         self.assertFalse(Path(dest).exists())
+        self.assertEqual(cli("mark", "5")[0], 2)                   # not a usable name: a bad argument
         code, out, err = cli("fork", "1", "--name", "x", "--dir", dest)
         self.assertEqual(code, 0, err)
         code, out, err = cli("fork", "1", "--name", "x", "--dir", dest + "2")
         self.assertEqual(code, 1, err)
         self.assertIn("already has a run named 'x'", err)
+
+    def test_a_value_an_option_cannot_use_exits_2(self):
+        # gc --drop-pending-older-than under 1 day was refused with exit 1 although nothing ran
+        for days in ("0", "0.5", "-3", "nan"):
+            code, out, err = cli("gc", "--drop-pending-older-than", days)
+            self.assertEqual(code, 2, f"{days}: {err}")
+            self.assertIn("never dropped", err)
+            self.assertEqual(out, "")
+        self.assertEqual(self.log.read_bytes(), self.before)
 
     def test_help_documents_the_exit_codes(self):
         import io
