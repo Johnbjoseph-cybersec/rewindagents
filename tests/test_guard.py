@@ -51,11 +51,11 @@ class Project:
         (self.d / name).write_text(text)
         return run_hook(self.p("PostToolUse", "Write", inp, {"ok": True}), agent)
 
-    def bash(self, command, action, agent="claude"):
+    def bash(self, command, action, agent="claude", session="s1"):
         inp = {"command": command}
-        run_hook(self.p("PreToolUse", "Bash", inp), agent)
+        run_hook(self.p("PreToolUse", "Bash", inp, session=session), agent)
         action(self.d)
-        return run_hook(self.p("PostToolUse", "Bash", inp, {"stdout": ""}), agent)
+        return run_hook(self.p("PostToolUse", "Bash", inp, {"stdout": ""}, session=session), agent)
 
 
 class TestMatch(unittest.TestCase):
@@ -119,6 +119,18 @@ class TestGuardHook(unittest.TestCase):
         self.assertEqual((self.pr.d / "app.py").read_text(), "v2")   # the later change is kept
         code, out, _ = cli("--log", str(self.pr.log), "guard", "--check")
         self.assertEqual(code, 0)
+
+    def test_check_still_sees_the_change_after_a_new_session_that_only_reads(self):
+        # each agent chat is a new session; one that only ran a command used to hide the earlier .env change
+        self.pr.bash("echo KEY=leaked > .env", lambda d: (d / ".env").write_text("KEY=leaked\n"))
+        self.pr.bash("echo hi", lambda d: None, session="s2")      # the newest session changed nothing
+        code, out, _ = cli("--log", str(self.pr.log), "guard", "--check")
+        self.assertEqual(code, 1)
+        self.assertIn(".env", out)
+        self.assertIn("session s1", out)
+        self.assertIn("s2", out)                                    # says why it is not the newest session
+        code, out, _ = cli("--log", str(self.pr.log), "guard", "--check", "--session", "s2")
+        self.assertEqual(code, 0)                                   # --session still decides
 
     def test_list_and_unguard(self):
         _, out, _ = cli("--log", str(self.pr.log), "guard")

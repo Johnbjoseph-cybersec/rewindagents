@@ -94,6 +94,24 @@ def latest_session(log_path: str | Path) -> str | None:
     return recs[-1]["session"] if recs else None
 
 
+def newest_session_where(log_path: str | Path, wants) -> tuple[str | None, str | None]:
+    """(chosen, newest): the newest session, by its last record, whose steps satisfy `wants(steps)`; when none
+    does, the newest session. Both None when nothing is recorded.
+
+    Each agent chat is a new session, so "the session that wrote the last record" is often one that only read
+    files or ran tests. `undo`, `redo` and `guard --check` mean the latest session that has something for them."""
+    by: dict[str, list[dict]] = {}
+    for r in log.read(log_path):
+        by.setdefault(r["session"], []).append(r)
+    if not by:
+        return None, None
+    order = sorted(by, key=lambda sid: by[sid][-1]["seq"], reverse=True)
+    for sid in order:
+        if wants(steps_from(by[sid])):
+            return sid, order[0]
+    return order[0], order[0]
+
+
 def steps(log_path: str | Path, session: str | None = None) -> list[dict]:
     """The session's steps in order. Default session: the one that wrote the last record."""
     session = session or latest_session(log_path)
