@@ -668,9 +668,13 @@ def _undo_redo(a: argparse.Namespace) -> int:
                      else f"undo the agent's last {n} changes")
         if getattr(a, "only", None):
             human += f" to {', '.join(a.only)}"
+        else:
+            # after an `undo --only`, files sit at different steps: put back only the files these steps
+            # changed, or a rewind to one step would move the others too
+            only = rewind.still_changed(all_steps, live[-n:])
     try:
         p = rewind.rewind(a.log, target, session, dry_run=a.dry_run,
-                          only=getattr(a, "only", None), force=a.force, redo=a.cmd == "redo")
+                          only=only if a.cmd == "undo" else None, force=a.force, redo=a.cmd == "redo")
     except rewind.DriftError as e:
         _refused(e.plan, a)
         return 1
@@ -718,8 +722,12 @@ def _undo_report(p: dict, cmd: str, human: str, dry_run: bool, root, again: str,
         print(f"{human}: nothing to {'put back' if cmd != 'redo' else 'restore'} -- the files already match "
               f"that point (session {p['session']})")
         return
-    print(f"{human} -- {verb} {n} file{'s' if n != 1 else ''} "
-          f"(session {p['session']}, now at step {p['to_step']} of {p['steps']}):")
+    if p.get("only"):           # only these files move: the others stay where they are
+        names = [rewind.relative(q, root) for q, _ in p["restore"]] + [rewind.relative(q, root) for q in p["delete"]]
+        where = f"{', '.join(names)} now as after step {p['to_step']}"
+    else:
+        where = f"now at step {p['to_step']} of {p['steps']}"
+    print(f"{human} -- {verb} {n} file{'s' if n != 1 else ''} (session {p['session']}, {where}):")
     for path, _ in p["restore"]:
         print(f"  put back  {rewind.relative(path, root)}")
     for path in p["delete"]:
