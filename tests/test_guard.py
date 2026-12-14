@@ -4,6 +4,7 @@ warning on stderr. `guard --check` lists guarded files still changed; `undo --on
 change to that file."""
 import io
 import json
+import os
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -165,6 +166,49 @@ class TestGuardHook(unittest.TestCase):
         code, out, _ = cli("--log", str(self.pr.log), "status")
         self.assertEqual(code, 1)
         self.assertIn("guard.json", out)
+
+
+class TestGuardBeforeTheFirstSession(unittest.TestCase):
+    """`guard` before anything is recorded, run from a subdirectory: the guard file goes where the hook will
+    record (the repository's top level), not into a second store that splits the log."""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve()
+        (self.root / ".git").mkdir()                        # a repository with nothing recorded yet
+        (self.root / "sub").mkdir()
+        self.cwd = os.getcwd()
+        self.env = os.environ.pop("CLAUDE_PROJECT_DIR", None)
+
+    def tearDown(self):
+        os.chdir(self.cwd)
+        if self.env is not None:
+            os.environ["CLAUDE_PROJECT_DIR"] = self.env
+        self.tmp.cleanup()
+
+    def test_guard_from_a_subdirectory_writes_the_repository_root_store(self):
+        os.chdir(self.root / "sub")
+        code, out, _ = cli("guard", ".env")
+        self.assertEqual(code, 0)
+        self.assertIn(f"project: {self.root}", out)
+        self.assertTrue((self.root / ".rewindagents" / "guard.json").is_file())
+        self.assertFalse((self.root / "sub" / ".rewindagents").exists())
+        os.chdir(self.root)
+        code, out, _ = cli("guard")
+        self.assertEqual(code, 0)
+        self.assertIn(".env", out)
+        # an agent working in sub/ then records into the same, single store
+        pr = Project(self.root / "sub")
+        pr.write("x.txt", "x")
+        self.assertTrue((self.root / ".rewindagents" / "log.jsonl").is_file())
+        self.assertFalse((self.root / "sub" / ".rewindagents").exists())
+
+    def test_guard_at_the_root_prints_no_project_line(self):
+        os.chdir(self.root)
+        code, out, _ = cli("guard", ".env")
+        self.assertEqual(code, 0)
+        self.assertNotIn("project:", out)
+        self.assertTrue((self.root / ".rewindagents" / "guard.json").is_file())
 
 
 if __name__ == "__main__":

@@ -31,6 +31,11 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- `guard` / `unguard` run in a subdirectory before anything was recorded wrote `sub/.rewindagents/guard.json`.
+  The hook's walk up then stopped at `sub/`, so an agent working there recorded into a second log, and the
+  hook at the project root never read that guard. With no log yet they now use the directory the hook will
+  record into (an existing store above, else the git repository's top level, else `CLAUDE_PROJECT_DIR`) and
+  print `project: <root>` when it is not the current directory. Tests: `tests/test_guard.py`.
 - `export` built its default file name from the raw session id, which comes from the agent's hook payload: a
   `/` in it created directories and `../` wrote the page outside the `replay-` name, up and out of
   `.rewindagents/`. Characters outside `[A-Za-z0-9._-]` now become `_`, plus a short hash of the real id;
