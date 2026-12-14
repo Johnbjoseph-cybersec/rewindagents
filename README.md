@@ -454,6 +454,7 @@ only one session begins with it, and an id that matches none is an error that li
 
 ```sh
 rewindagents replay              # one line per step: number, tool, file or command
+rewindagents replay --last 5     # only the last five steps
 rewindagents replay --step 12    # step 12 in full: input, checkpoints, result
 rewindagents rewind 12 --dry-run # what would change
 rewindagents diff 12             # the same files, as a unified diff: now -> step 12

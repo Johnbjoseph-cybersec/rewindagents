@@ -83,11 +83,13 @@ def summary_payload(log_path: str | Path, session: str | None = None) -> dict:
 
 
 def replay_payload(log_path: str | Path, session: str | None = None, step: int | None = None,
-                   from_seq: int | None = None, to_seq: int | None = None, redact_secrets: bool = True) -> dict:
+                   from_seq: int | None = None, to_seq: int | None = None, redact_secrets: bool = True,
+                   last: int | None = None) -> dict:
     """`replay --json` / the `rewind_replay` MCP tool: the same step rows as `summary_payload`, plus each
     step's own result. `step` (the CLI's `replay N` / `--step N`) selects one step by position; the MCP
     tool instead takes an optional [from_seq, to_seq] range over the log's own sequence numbers -- the
-    two never apply together. With neither, every step of the session is listed, as plain `replay` does.
+    two never apply together. With neither, every step of the session is listed, as plain `replay` does;
+    `last` (the CLI's `--last N`) keeps only the last N of those.
     Secrets in a step's result are replaced by default (redact_secrets=True), as every other surface
     that may print a result to a screen or a chat transcript already does (replay, export, bundle)."""
     session, rows = _rows(log_path, session)
@@ -98,6 +100,8 @@ def replay_payload(log_path: str | Path, session: str | None = None, step: int |
     elif from_seq is not None or to_seq is not None:
         rows = [r for r in rows if (from_seq is None or r["seq"] >= from_seq)
                 and (to_seq is None or r["seq"] <= to_seq)]
+    if last is not None and step is None:
+        rows = rows[-last:]
     steps_out = []
     for r in rows:
         result = r["result"]

@@ -75,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
                                                                     "result (same as --step)")
     rp.add_argument("--session", help="default: the session that wrote the last record")
     rp.add_argument("--step", type=int, help="show this step's full input, checkpoints and result")
+    rp.add_argument("--last", type=_positive, metavar="N", help="list only the session's last N steps")
     rp.add_argument("--diff", action="store_true",
                     help="with --step N: what step N itself changed, as a unified diff per file (before the step "
                          "-> right after it)")
@@ -425,6 +426,10 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
                       file=sys.stderr)
                 return 2
             a.step = a.n
+        if a.last is not None and a.step is not None:
+            print("rewindagents: --last lists the last N steps; a step number (replay N / --step N) shows one; "
+                  "give one of them", file=sys.stderr)
+            return 2
         if a.json:
             return _replay_json(a)
         if a.diff and a.step is None:
@@ -432,7 +437,7 @@ def _dispatch(a: argparse.Namespace, explicit_log: bool) -> int:
                   "step N)",
                   file=sys.stderr)
             return 2
-        return _replay(a.log, a.session, a.step, a.diff, redact=not a.no_redact)
+        return _replay(a.log, a.session, a.step, a.diff, redact=not a.no_redact, last=a.last)
     if a.cmd == "sessions":
         found = sessions.sessions(a.log, a.grep)
         if a.json:
@@ -1001,7 +1006,7 @@ def _replay_json(a: argparse.Namespace) -> int:
               "as JSON", file=sys.stderr)
         return 2
     try:
-        payload = jsonout.replay_payload(a.log, a.session, step=a.step, redact_secrets=not a.no_redact)
+        payload = jsonout.replay_payload(a.log, a.session, step=a.step, redact_secrets=not a.no_redact, last=a.last)
     except rewind.StepRangeError as e:
         print(json.dumps(jsonout.error_payload(str(e)), ensure_ascii=False))
         return 2
@@ -1057,8 +1062,19 @@ def _redaction_line(n: int | None) -> str:
     return f"  {n} secret value{'s' if n != 1 else ''} replaced with [redacted ...]; --no-redact keeps them"
 
 
+def _positive(value: str) -> int:
+    """argparse type: a whole number of 1 or more (else a usage error, exit 2)."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {value!r}") from None
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more (got {n})")
+    return n
+
+
 def _replay(log_path: str, session: str | None, step: int | None, show_diff: bool = False,
-            redact: bool = True) -> int:
+            redact: bool = True, last: int | None = None) -> int:
     """With redact (the default, as for export and bundle), secrets in summaries, inputs, results and diffs are
     replaced before they reach the terminal: terminal output gets pasted into issues and chats."""
     from . import redact as _redact
@@ -1066,7 +1082,11 @@ def _replay(log_path: str, session: str | None, step: int | None, show_diff: boo
     root = rewind.project_root(log_path)
     if step is None:
         found = 0
-        for s in all_steps:
+        shown = all_steps if last is None else all_steps[-last:]
+        if len(shown) < len(all_steps):
+            print(f"  ... {len(all_steps) - len(shown)} earlier step{'s' if len(all_steps) - len(shown) != 1 else ''} "
+                  f"not shown (without --last, replay lists them all)")
+        for s in shown:
             mark = f"  [{len(s['checkpoints'])} checkpointed]" if s["checkpoints"] else ""
             if (s.get("bash_scan") or {}).get("early"):
                 mark += "  [background: scan may be early]"
