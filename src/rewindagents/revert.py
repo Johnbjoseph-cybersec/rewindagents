@@ -32,7 +32,7 @@ from typing import Any
 from . import log, merge
 from .hook import MAX_CHECKPOINT_BYTES, checkpoint, store_lock
 from .rewind import (RewindError, StepRangeError, _inside, latest_session, project_root, range_message, relative,
-                     steps, timeline)
+                     steps, timeline, write_all)
 
 ABSENT = None
 
@@ -235,7 +235,7 @@ def revert(log_path: str | Path, k: int, session: str | None = None, dry_run: bo
     touched = [q for q, _, _ in p["write"]] + p["delete"]
     with store_lock(root / ".rewindagents"):
         saved = [checkpoint(Path(q), objects) for q in touched]      # the revert itself can be taken back
-        after = []
+        after, writes = [], []
         for q, data, mode in p["write"]:
             sha = hashlib.sha256(data).hexdigest()
             obj = objects / sha
@@ -248,19 +248,11 @@ def revert(log_path: str | Path, k: int, session: str | None = None, dry_run: bo
             if final_mode is not None:
                 entry["mode"] = final_mode
             after.append(entry)
+            writes.append((q, data, final_mode))
         after += [{"path": q, "after": None} for q in p["delete"]]
         args = {"input": {"revert": k}, "revert": k, "checkpoints": saved, "after": after}
-        rec = log.Recorder(log_path).record(p["session"], "rewindagents", args, None, actor="user", event="revert")
-    for q, data, mode in p["write"]:
-        path = Path(q)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        old_mode = _mode_now(path)
-        tmp = path.with_name(f".{path.name}.rewindagents.tmp")
-        tmp.write_bytes(data)
-        if mode is not None or old_mode is not None:
-            os.chmod(tmp, mode if mode is not None else old_mode)
-        os.replace(tmp, path)
-    for q in p["delete"]:
-        Path(q).unlink()
+        rec = write_all(root, writes, list(p["delete"]),
+                        lambda: log.Recorder(log_path).record(p["session"], "rewindagents", args, None,
+                                                              actor="user", event="revert"))
     p["record"] = rec["seq"]
     return p
