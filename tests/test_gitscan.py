@@ -33,7 +33,11 @@ class Base(unittest.TestCase):
     """The git path at any size (it takes projects of more than 20,000 tracked files, which a test cannot build)."""
 
     def setUp(self):
-        p = mock.patch.dict(os.environ, {"REWINDAGENTS_BASH_SCAN": "git"})
+        # core.autocrlf=false: Git for Windows is installed with it on, and a project that git converts takes the
+        # whole-project scan below the size limit (gitscan.plan), so these tests would not reach the git path there.
+        # Tests of conversion say so in a .gitattributes.
+        p = mock.patch.dict(os.environ, {"REWINDAGENTS_BASH_SCAN": "git", "GIT_CONFIG_COUNT": "1",
+                                         "GIT_CONFIG_KEY_0": "core.autocrlf", "GIT_CONFIG_VALUE_0": "false"})
         p.start()
         self.addCleanup(p.stop)
 
