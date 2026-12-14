@@ -399,7 +399,7 @@ def status(global_: bool = False, root: Path | None = None, home: Path | None = 
         home = Path(home)
     out = out or sys.stdout
     run = hook.invocation()
-    bad, shown, hooked, failing, partial, unprobed = 0, 0, 0, 0, 0, 0
+    bad, shown, hooked, failing, partial, unprobed, unreadable = 0, 0, 0, 0, 0, 0, []
     for name in agents.AGENTS:
         if global_ and home is None:
             continue   # cannot find a user config file without a home directory to look in
@@ -415,6 +415,7 @@ def status(global_: bool = False, root: Path | None = None, home: Path | None = 
             line, why = "STALE", detail.split("; ")[0].removeprefix("stale: ")
         elif st == "error":
             bad += 1
+            unreadable.append(where)
             line, why = "error", detail
         elif st == "already":
             line, why = "ok", ""
@@ -444,7 +445,12 @@ def status(global_: bool = False, root: Path | None = None, home: Path | None = 
     if partial:
         print(f"A PARTIAL hook misses some steps (such as a shell command that fails), so they cannot be undone. "
               f"Fix: {run} init --yes" + (" --global" if global_ else ""), file=out)
-    if bad > failing + partial:
+    if unreadable:
+        # init --yes refuses the same file ("cannot read it"), so that alone is no fix: the file must change first
+        print(f"{', '.join(unreadable)} cannot be read: fix {'its' if len(unreadable) == 1 else 'their'} JSON "
+              f"(the error above gives line and column) or move it aside, then: {run} init --yes"
+              + (" --global" if global_ else ""), file=out)
+    if bad > failing + partial + len(unreadable):
         print(f"A stale hook records nothing. Fix: {run} init --yes" + (" --global" if global_ else ""), file=out)
     if failing:
         print(f"A FAILING hook records nothing, and your agent does not show its error. Reinstall rewindagents "
