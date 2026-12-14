@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -229,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
 
     a = ap.parse_args(argv)
     explicit_log = a.log is not None
+    a.explicit_log = explicit_log
     if not explicit_log:
         a.log = str(project.default_log())
     try:
@@ -525,13 +527,37 @@ def _undo_redo(a: argparse.Namespace) -> int:
     except rewind.RewindError as e:
         print(f"rewindagents: {e}", file=sys.stderr)
         return 1
-    _undo_report(p, a.cmd, human, dry_run=a.dry_run, root=root)
+    _undo_report(p, a.cmd, human, dry_run=a.dry_run, root=root, again=_again(a))
     if p.get("drift") and a.dry_run and not a.force:
         return 1
     return 1 if p["cannot"] or p["bash_uncovered"] or p["scan_early"] or p.get("torn") else 0
 
 
-def _undo_report(p: dict, cmd: str, human: str, dry_run: bool, root) -> None:
+def _again(a: argparse.Namespace) -> str:
+    """The command the user typed for undo / redo / rewind-to, without --dry-run: what a preview tells them to
+    run for real. Every argument that shapes the plan is kept (N, --all, each --only, --session, --force, the
+    mark name), shell-quoted, so the printed command does exactly what the preview showed."""
+    words = []
+    if getattr(a, "explicit_log", False):
+        words += ["--log", a.log]
+    words.append(a.cmd)
+    if a.cmd == "rewind-to":
+        words.append(a.name)
+    if a.cmd == "undo":
+        if a.all:
+            words.append("--all")
+        elif a.steps != 1:
+            words.append(str(a.steps))
+    for q in getattr(a, "only", None) or []:
+        words += ["--only", q]
+    if getattr(a, "session", None):
+        words += ["--session", a.session]
+    if a.force:
+        words.append("--force")
+    return " ".join([invocation()] + [shlex.quote(w) for w in words])
+
+
+def _undo_report(p: dict, cmd: str, human: str, dry_run: bool, root, again: str) -> None:
     n = len(p["restore"]) + len(p["delete"])
     verb = "would put back" if dry_run else "put back"
     if n == 0 and not p["cannot"]:
@@ -549,7 +575,7 @@ def _undo_report(p: dict, cmd: str, human: str, dry_run: bool, root) -> None:
     for q in p.get("unmatched") or []:
         print(f"  skip      {q}: the agent did not change it")
     if dry_run:
-        print(f"  this is a preview; run `{invocation()} {cmd}` without --dry-run (or -n) to do it")
+        print(f"  this is a preview; run `{again}` without --dry-run (or -n) to do it")
     elif p.get("record") and cmd != "redo":
         print(f"  changed your mind? reverse this with:  {invocation()} redo")
     if p["bash_uncovered"]:
@@ -759,7 +785,7 @@ def _marks(a: argparse.Namespace) -> int:
     except rewind.RewindError as e:
         print(f"rewindagents: {e}", file=sys.stderr)
         return 1
-    _undo_report(p, "rewind-to", f"rewind to mark '{a.name}'", dry_run=a.dry_run, root=root)
+    _undo_report(p, "rewind-to", f"rewind to mark '{a.name}'", dry_run=a.dry_run, root=root, again=_again(a))
     if p.get("drift") and a.dry_run and not a.force:
         return 1
     return 1 if p["cannot"] or p["bash_uncovered"] or p["scan_early"] or p.get("torn") else 0
