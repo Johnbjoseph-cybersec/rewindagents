@@ -84,5 +84,37 @@ class TestOutOfRange(unittest.TestCase):
         self.assertIn("Exit codes: 0 done; 1", " ".join(buf.getvalue().split()))
 
 
+class TestNoLogYet(unittest.TestCase):
+    """README exit codes: no log yet is "could not run as asked", exit 2, with the next step (`init`). `rewind`,
+    `diff` and `replay` did that; `undo`, `redo`, `mark`, `history` and `blame` printed a raw
+    "No such file or directory" and exited 1, and `rewind-to` said "no mark named ...", as if the name were wrong."""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.old = os.getcwd()
+        os.chdir(self.tmp.name)
+
+    def tearDown(self):
+        os.chdir(self.old)
+        self.tmp.cleanup()
+
+    def test_commands_that_read_the_log_exit_2_and_name_init(self):
+        for args in (("undo",), ("undo", "--all"), ("redo",), ("mark", "before"), ("rewind-to", "before"),
+                     ("history", "a.py"), ("blame", "a.py"), ("blame", "a.py:1"), ("guard", "--check")):
+            code, out, err = cli(*args)
+            self.assertEqual(code, 2, f"{args}: {err}")
+            self.assertIn("no log at", err, args)
+            self.assertIn("init`", err, args)
+            self.assertNotIn("No such file or directory", err, args)
+        self.assertFalse(Path(self.tmp.name, ".rewindagents").exists())      # nothing written
+
+    def test_commands_that_need_no_log_still_work(self):
+        self.assertEqual(cli("marks")[0], 0)
+        self.assertEqual(cli("guard")[0], 0)
+        code, out, err = cli("guard", ".env")
+        self.assertEqual(code, 0, err)
+        self.assertIn(".env", cli("guard")[1])
+
+
 if __name__ == "__main__":
     unittest.main()
