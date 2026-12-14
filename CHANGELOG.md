@@ -31,6 +31,12 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 - `history` names files relative to the project in each step's summary.
 
 ### Fixed
+- `revert` and `rewind` (and `undo`, `redo`, `rewind-to`, `branch`) work out what to write before taking the
+  store lock. A file changed in that gap (an agent still running, an editor saving) was overwritten with bytes
+  computed from the older version, dropping the newer edit from the tree. The write phase now re-hashes every
+  file the plan read, under the lock, and when one moved changes nothing, records nothing and exits 1 with
+  `<file> changed while this revert was being worked out ...; run the same command again`.
+  Tests: `tests/test_changed_meanwhile.py`.
 - A second `redo` reversed the first one (undo, redo, redo put the files back to the undone state, still
   labelled "redo the last undo"), because a redo's own record looked like an undo. A redo is now recorded with
   `redo: true`; `redo` right after a redo says `nothing to redo -- the last undo was already redone` and exits 1.

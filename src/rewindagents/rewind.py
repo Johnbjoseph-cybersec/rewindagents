@@ -68,6 +68,22 @@ class ApplyError(RewindError):
         self.failed = failed
 
 
+class ChangedMeanwhile(RewindError):
+    """A file changed between working out the plan and taking the lock to write it. Nothing was changed."""
+
+
+def recheck(root: Path, seen: dict[str, str | None], what: str) -> None:
+    """Raise ChangedMeanwhile when a file's bytes are not what the plan read (`seen`: path -> SHA-256, None when
+    it was absent). Call it holding the store lock, before writing anything: a plan is worked out without the
+    lock, so an agent still running or an editor saving can change a file in between, and writing the plan's
+    bytes then would silently drop that change from the tree."""
+    moved = [q for q, sha in seen.items() if sha_now(Path(q)) != sha]
+    if moved:
+        names = ", ".join(relative(q, root) for q in moved)
+        raise ChangedMeanwhile(f"nothing changed and nothing recorded: {names} changed while this {what} was being "
+                               f"worked out (an agent or an editor still writing?); run the same command again")
+
+
 class StepRangeError(RewindError):
     """The step number is not one of the session's. The CLI exits 2 for it, as for any argument it cannot use."""
 
@@ -443,6 +459,8 @@ def _plan(log_path: str | Path, later: list[dict], session: str, n: int, count: 
     # only a file that is there now can lose bytes: restoring a file that is absent overwrites nothing
     touched = {path_s for path_s, _ in p["restore"] if Path(path_s).is_file()} | set(p["delete"])
     p["drift"] = drift(log_path, drift_session, {q: first_seq[q] for q in first_seq if q in touched}, all_steps)
+    # each file's hash as this plan saw it: the write phase checks it again under the lock (see recheck)
+    p["seen"] = {q: sha_now(Path(q)) for q in [q for q, _ in p["restore"]] + p["delete"]}
     return p
 
 
@@ -564,6 +582,8 @@ def _apply(log_path: str | Path, p: dict, event: str, extra: dict | None = None)
     objects = root / ".rewindagents" / "objects"
     touched = [path for path, _ in p["restore"]] + p["delete"]
     with store_lock(root / ".rewindagents"):  # `gc` must not delete these copies before the record names them
+        if "seen" in p:
+            recheck(root, p["seen"], event)
         saved = [checkpoint(Path(path), objects) for path in touched]
         after = [{"path": path_s, "after": sha} for path_s, sha in p["restore"]] + \
             [{"path": path_s, "after": None} for path_s in p["delete"]]
