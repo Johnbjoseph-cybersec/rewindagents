@@ -276,6 +276,69 @@ class TestStatus(unittest.TestCase):
         self.assertRegex(out, r"claude\s+ok\s+\.claude/settings\.json  \(another rewindagents hook, not tested")
         self.assertNotIn("Recording works", out)
 
+    def fake_python(self, body):
+        """A stand-in interpreter named python3 (a shell script) at an absolute path in the temp dir."""
+        b = self.root.parent / "otherenv" / "bin"
+        b.mkdir(parents=True, exist_ok=True)
+        f = b / "python3"
+        f.write_text("#!/bin/sh\n" + body)
+        f.chmod(0o755)
+        return f
+
+    @unittest.skipUnless(os.name == "posix", "the probe runs on POSIX shells only")
+    def test_another_hook_whose_python_lacks_rewindagents_is_failing(self):
+        """Backlog 43: such a hook was "ok (another rewindagents hook, not tested)", exit 0, and recorded nothing."""
+        py = self.fake_python('echo "/usr/bin/python3: No module named rewindagents" >&2\nexit 1\n')
+        hook.install(self.root / ".claude/settings.json", command=f"{py} -m rewindagents hook", agent="claude")
+        code, out = self.status()
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"claude\s+FAILING\s+\.claude/settings\.json  \(another rewindagents hook that cannot "
+                              r"run: /usr/bin/python3: No module named rewindagents\)")
+        self.assertIn("init --undo --agent claude", out)
+        self.assertNotIn("Recording works", out)
+
+    @unittest.skipUnless(os.name == "posix", "the probe runs on POSIX shells only")
+    def test_another_hook_whose_python_has_rewindagents_is_ok_and_is_run_only_as_version(self):
+        args = self.root.parent / "args.txt"
+        py = self.fake_python(f'echo "$@" > {args}\necho "rewindagents 9.9"\n')
+        hook.install(self.root / ".claude/settings.json", command=f"{py} -m rewindagents hook --agent claude",
+                     agent="claude")
+        code, out = self.status()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"claude\s+ok\s+\.claude/settings\.json  \(another rewindagents hook; its Python runs "
+                              r"rewindagents, recording not tested\)")
+        self.assertEqual(args.read_text().strip(), "-m rewindagents --version")     # never `hook`, no stdin
+        self.assertFalse((self.root / ".rewindagents").exists())
+
+    @unittest.skipUnless(os.name == "posix", "the probe runs on POSIX shells only")
+    def test_an_unrecognised_command_is_reported_not_run(self):
+        ran = self.root.parent / "RAN"
+        py = self.fake_python(f"touch {ran}\n")
+        sh = py.parent / "sh"                       # a real file, so the stale check does not catch it first
+        sh.write_text(f"#!/bin/sh\ntouch {ran}\n")
+        sh.chmod(0o755)
+        for cmd in (f"{py} -m rewindagents hook; touch {ran}", f"FOO=1 {py} -m rewindagents hook",
+                    f"{py} -c 'import os' -m rewindagents hook", f"{sh} -m rewindagents hook"):
+            with self.subTest(cmd=cmd):
+                f = self.root / ".claude/settings.json"
+                if f.exists():
+                    f.unlink()
+                hook.install(f, command=cmd, agent="claude")
+                code, out = self.status()
+                self.assertFalse(ran.exists(), out)
+                self.assertIn("another rewindagents hook, not tested", out)
+
+    def test_recognised_shapes(self):
+        self.assertEqual(init._other_hook_argv("/v/bin/python3.12 -m rewindagents hook --agent codex"),
+                         (["/v/bin/python3.12", "-m", "rewindagents", "--version"], {}))
+        self.assertEqual(init._other_hook_argv("PYTHONPATH=/c/src /usr/bin/python3 -m rewindagents hook"),
+                         (["/usr/bin/python3", "-m", "rewindagents", "--version"], {"PYTHONPATH": "/c/src"}))
+        self.assertEqual(init._other_hook_argv("/h/.local/bin/rewindagents hook"),
+                         (["/h/.local/bin/rewindagents", "--version"], {}))
+        for cmd in ("/bin/sh -m rewindagents hook", "python3 -m rewindagents hook && x", "rewindagents hook --x",
+                    "LD_PRELOAD=/x.so python3 -m rewindagents hook", "/x/python3 -m rewindagents hook --agent nope"):
+            self.assertIsNone(init._other_hook_argv(cmd), cmd)
+
     def test_a_hook_missing_an_event_is_partial_and_exits_1(self):
         # A config from before PostToolUseFailure was hooked: failed shell commands would go unrecorded.
         cfg = self.root / ".claude/settings.json"

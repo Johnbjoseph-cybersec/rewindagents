@@ -38,6 +38,12 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   required-check names) are unchanged. Tests: `tests/test_ci.py`.
 
 ### Fixed
+- `status` said `ok (another rewindagents hook, not tested by status)` and exited 0 for a rewindagents hook this
+  install did not write, even when its Python no longer had rewindagents and the hook recorded nothing. When the
+  command is recognisably a rewindagents hook (`[PYTHONPATH=DIR] PYTHON -m rewindagents hook [--agent NAME]`, or
+  the `rewindagents` console script followed by `hook`), `status` now runs it as `--version` only (no shell, no
+  stdin, 5 s timeout, in an empty temporary directory) and reports `FAILING`, exit 1, when that fails, with the
+  fix (`init --undo --agent NAME`, then `init --yes`). Any other command is still reported and never run.
 - After `init --global`, `status` in a project said "No agent config file in this project. To add the hook:
   rewindagents init", and following that added a second, project-level hook. When the project has no agent config
   of its own, `status` now also checks the user configs and shows each one that holds a rewindagents hook, marked
