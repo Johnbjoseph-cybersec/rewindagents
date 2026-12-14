@@ -44,6 +44,14 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
   takes back one change, and `rewind-to NAME -n` at `rewind-to`, which does not parse. The hint now repeats every
   argument (shell-quoted, with `--log` when you gave one), so running it does what the preview showed.
   Tests: `tests/test_undo.py`, `tests/test_marks.py`.
+- A `rewind`, `undo`, `redo`, `rewind-to`, `branch` or `revert` that could not write one of its files (a
+  read-only directory, a full disk, a file another program holds) recorded itself first, put back some files and
+  not others, and said only `Permission denied: .../.b.txt.rewindagents.tmp`. `undo` then said there was nothing
+  to undo, and the retry was refused as if you had changed the file it failed to write. Now it is all or nothing:
+  every new file is written beside the old one first, the files are swapped only when all are ready, and the
+  step is recorded only when every swap worked; on any failure every file stays as it was, nothing is
+  recorded, and the message names each file it could not write and why, so the same command works once that is
+  fixed. File writes now also happen inside the store lock. Tests: `tests/test_apply_failure.py`.
 - After an editable install (`pip install -e .`) the next-step hints in `summary`, `revert`, `rewind`, `status`
   and `init` said `python3 -m rewindagents ...`, as if running from a bare clone. Run from a venv that is not
   activated, that command fails with "No module named rewindagents", including the "undo it with" line after a

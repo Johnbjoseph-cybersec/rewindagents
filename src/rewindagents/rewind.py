@@ -6,7 +6,14 @@ rewind/branch this module made. Steps are numbered from 1 within a session.
 `rewind(N)` puts every checkpointed file back the way it was right after step N: for each file a
 later step checkpointed, the first such checkpoint holds its bytes at that moment. A file that did not
 exist then is deleted. Before changing anything, rewind checkpoints the current bytes of every file it
-will touch and records itself as a step, so a rewind can be rewound too.
+will touch, and it records itself as a step, so a rewind can be rewound too.
+
+All or nothing (write_all): every new file is first written to a temporary name beside it; only when all of
+them are written are the originals swapped out, and only when every swap worked is the step recorded. A file
+that cannot be written (a read-only directory, a full disk, a file another program holds open) leaves every
+file as it was and no record, and ApplyError names each file and why, so the same command can simply be run
+again once that is fixed. Before, the record came first: a half-done rewind was logged as done, and the retry
+was then refused as if the user had changed the file it failed to write.
 
 Safety: nothing is written unless the log's hash chain verifies and every stored copy still matches its
 SHA-256. Files outside the project (the directory holding .rewindagents/) are never touched. A step whose
@@ -51,6 +58,14 @@ class DriftError(RewindError):
     def __init__(self, message: str, plan: dict):
         super().__init__(message)
         self.plan = plan
+
+
+class ApplyError(RewindError):
+    """Some files could not be written. Nothing was changed and nothing was recorded (see write_all)."""
+
+    def __init__(self, message: str, failed: list[tuple[str, str]]):
+        super().__init__(message)
+        self.failed = failed
 
 
 class StepRangeError(RewindError):
@@ -378,6 +393,119 @@ def plan(log_path: str | Path, n: int, session: str | None = None,
     return p
 
 
+def _why(e: OSError) -> str:
+    return e.strerror or e.__class__.__name__
+
+
+def write_all(root: Path, writes: list[tuple[str, bytes, int | None]], deletes: list[str], record):
+    """Put `writes` ([(path, bytes, mode or None)]) in place and remove `deletes`, all or nothing, then call
+    `record()` and return what it returns. Call it holding the store lock.
+
+    1. each new file goes to `.NAME.rewindagents.tmp` beside it, and each file to remove must sit in a
+       directory we can change; any failure here leaves the files as they were;
+    2. each existing target is moved aside to `.NAME.rewindagents.old` and its temp file renamed in (a file
+       to remove is only moved aside); a failure moves every swapped file back;
+    3. `record()` (a failure there also moves everything back), then the moved-aside files are deleted.
+    Raises ApplyError naming each file that could not be written and why; nothing changed, nothing recorded."""
+    staged: list[tuple[Path, Path]] = []
+    failed: list[tuple[str, str]] = []
+
+    def drop_temps() -> None:
+        for _, tmp in staged:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+    for path_s, data, mode in writes:
+        path = Path(path_s)
+        if path.is_dir() and not path.is_symlink():
+            failed.append((path_s, "it is a directory now"))
+            continue
+        tmp = path.with_name(f".{path.name}.rewindagents.tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_bytes(data)
+            staged.append((path, tmp))
+            if mode is not None:
+                os.chmod(tmp, mode)
+        except OSError as e:
+            failed.append((path_s, _why(e)))
+    for path_s in deletes:
+        path = Path(path_s)
+        if path.is_dir() and not path.is_symlink():
+            failed.append((path_s, "it is a directory now"))
+        elif not os.access(path.parent, os.W_OK | os.X_OK):
+            failed.append((path_s, "Permission denied (cannot change its directory)"))
+    if failed:
+        drop_temps()
+        raise ApplyError(_apply_failed(root, failed, [w[0] for w in writes] + list(deletes)), failed)
+
+    aside: list[tuple[Path, Path]] = []        # (path, where its old bytes are now)
+    placed: list[Path] = []                    # new files renamed in where nothing was before
+
+    def roll_back() -> list[tuple[str, str]]:
+        stuck = []
+        for path in placed:
+            try:
+                path.unlink()
+            except OSError as e:
+                stuck.append((str(path), f"could not remove it again: {_why(e)}"))
+        for path, old in reversed(aside):
+            try:
+                os.replace(old, path)
+            except OSError as e:
+                stuck.append((str(path), f"its previous bytes are in {old.name}: {_why(e)}"))
+        drop_temps()
+        return stuck
+
+    targets = [(path, tmp) for path, tmp in staged] + [(Path(q), None) for q in deletes]
+    for path, tmp in targets:
+        try:
+            if os.path.lexists(path):
+                old = path.with_name(f".{path.name}.rewindagents.old")
+                os.replace(path, old)
+                aside.append((path, old))
+            elif tmp is not None:
+                placed.append(path)
+            if tmp is not None:
+                os.replace(tmp, path)
+        except OSError as e:
+            if tmp is not None and path in placed and not os.path.lexists(path):
+                placed.remove(path)
+            stuck = roll_back()
+            failed = [(str(path), _why(e))]
+            raise ApplyError(_apply_failed(root, failed, [str(t) for t, _ in targets], stuck), failed) from e
+    try:
+        rec = record()
+    except BaseException:
+        roll_back()
+        raise
+    for _, old in aside:
+        try:
+            old.unlink()
+        except OSError:
+            pass            # a leftover hidden copy of the old bytes; they are also in the checkpoint
+    return rec
+
+
+def _apply_failed(root: Path, failed: list[tuple[str, str]], every: list[str],
+                  stuck: list[tuple[str, str]] | None = None) -> str:
+    bad = {q for q, _ in failed}
+    lines = [f"nothing changed and nothing recorded: {len(failed)} file{'s' if len(failed) != 1 else ''} "
+             f"could not be written"]
+    lines += [f"  NOT put back  {relative(q, root)}: {why}" for q, why in failed]
+    rest = [q for q in every if q not in bad]
+    if rest:
+        lines.append(f"  so {len(rest)} other file{'s were' if len(rest) != 1 else ' was'} left as "
+                     f"{'they were' if len(rest) != 1 else 'it was'} too: {', '.join(relative(q, root) for q in rest)}")
+    for q, why in stuck or []:
+        lines.append(f"  WARNING  {relative(q, root)} could not be swapped back ({why})")
+    lines.append("  fix that (permissions, disk space, a program holding the file), then run the same command "
+                 "again; no --force is needed")
+    return "\n".join(lines)
+
+
 def _apply(log_path: str | Path, p: dict, event: str, extra: dict | None = None) -> dict:
     root = project_root(log_path)
     objects = root / ".rewindagents" / "objects"
@@ -391,19 +519,11 @@ def _apply(log_path: str | Path, p: dict, event: str, extra: dict | None = None)
         if p.get("only"):
             args["input"]["only"] = args["only"] = [relative(q, root) for q in p["only"]]
         args.update(extra or {})
-        rec = log.Recorder(log_path).record(p["session"], "rewindagents", args, None,
-                                            actor="user", event=event)
-    for path_s, sha in p["restore"]:
-        path = Path(path_s)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.rewindagents.tmp")
-        tmp.write_bytes((objects / sha).read_bytes())
-        if path_s in p.get("modes", {}):
-            os.chmod(tmp, p["modes"][path_s])
-        os.replace(tmp, path)
-    for path_s in p["delete"]:
-        Path(path_s).unlink()
-    return rec
+        writes = [(path_s, (objects / sha).read_bytes(), p.get("modes", {}).get(path_s))
+                  for path_s, sha in p["restore"]]
+        return write_all(root, writes, list(p["delete"]),
+                         lambda: log.Recorder(log_path).record(p["session"], "rewindagents", args, None,
+                                                               actor="user", event=event))
 
 
 def refuse_drift(p: dict, log_path: str | Path) -> None:
