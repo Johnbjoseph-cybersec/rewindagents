@@ -29,6 +29,9 @@ and only a published GitHub release publishes to PyPI (`.github/workflows/publis
 
 ### Changed
 - `history` names files relative to the project in each step's summary.
+- CI also runs the test suite on Linux with Python 3.10 (the floor `pyproject.toml` declares) and the newest 3.x,
+  through `actions/setup-python` pinned to a commit SHA like the other actions. The three existing rows (and their
+  required-check names) are unchanged. Tests: `tests/test_ci.py`.
 
 ### Fixed
 - After `init --global`, `status` in a project said "No agent config file in this project. To add the hook:
